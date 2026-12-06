@@ -96,6 +96,56 @@ RSpec.describe Einvoicing::Invoice do
     end
   end
 
+  describe "rounding_amount (BT-114)" do
+    # 0.03 € paid: no whole-cent net amount reaches it at 20 % VAT
+    # (0.02 → 0.02, 0.03 → 0.04), so the cent goes into the rounding amount.
+    def small_invoice(net:, prepaid:, rounding:)
+      described_class.new(
+        invoice_number:  "INV-2024-001",
+        issue_date:      Date.new(2024, 1, 15),
+        seller:          Fixtures.seller,
+        buyer:           Fixtures.buyer,
+        lines:           [ Einvoicing::LineItem.new(description: "Texto", quantity: 1,
+                                                    unit_price: BigDecimal(net), vat_rate: BigDecimal("0.20")) ],
+        prepaid_amount:  BigDecimal(prepaid),
+        rounding_amount: rounding
+      )
+    end
+
+    it "defaults to zero and leaves due_amount at gross_total" do
+      expect(invoice.rounding_amount).to eq(BigDecimal("0"))
+      expect(invoice.due_amount).to eq(invoice.gross_total)
+    end
+
+    it "adds a positive rounding to the amount due without touching gross_total (BR-CO-16)" do
+      inv = small_invoice(net: "0.02", prepaid: "0.03", rounding: BigDecimal("0.01"))
+
+      expect(inv.gross_total).to eq(BigDecimal("0.02"))
+      expect(inv.due_amount).to eq(BigDecimal("0"))
+    end
+
+    it "takes a negative rounding off the amount due" do
+      inv = small_invoice(net: "0.03", prepaid: "0.03", rounding: BigDecimal("-0.01"))
+
+      expect(inv.gross_total).to eq(BigDecimal("0.04"))
+      expect(inv.due_amount).to eq(BigDecimal("0"))
+    end
+
+    it "coerces a numeric rounding_amount to BigDecimal" do
+      inv = small_invoice(net: "0.02", prepaid: "0", rounding: 0.01)
+
+      expect(inv.rounding_amount).to be_a(BigDecimal)
+      expect(inv.rounding_amount).to eq(BigDecimal("0.01"))
+    end
+
+    it "tolerates an explicit nil rounding_amount" do
+      inv = small_invoice(net: "0.02", prepaid: "0", rounding: nil)
+
+      expect(inv.rounding_amount).to eq(BigDecimal("0"))
+      expect(inv.due_amount).to eq(inv.gross_total)
+    end
+  end
+
   describe "document-level allowances and charges (BG-20 / BG-21)" do
     def invoice_with(allowances: [], charges: [])
       described_class.new(

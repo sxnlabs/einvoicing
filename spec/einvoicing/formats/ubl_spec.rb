@@ -173,6 +173,60 @@ RSpec.describe Einvoicing::Formats::UBL do
     end
   end
 
+  context "with rounding_amount (BT-114)" do
+    let(:namespaces) do
+      { "cac" => "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
+        "cbc" => "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" }
+    end
+    let(:total) do
+      require "nokogiri"
+      Nokogiri::XML(xml).at_xpath("//cac:LegalMonetaryTotal", namespaces)
+    end
+
+    def small_invoice(net:, rounding:)
+      Fixtures.invoice.with(
+        lines:           [ Einvoicing::LineItem.new(description: "Texto", quantity: 1,
+                                                    unit_price: BigDecimal(net), vat_rate: BigDecimal("0.20")) ],
+        prepaid_amount:  BigDecimal("0.03"),
+        rounding_amount: BigDecimal(rounding)
+      )
+    end
+
+    context "when the rounding is positive" do
+      let(:invoice) { small_invoice(net: "0.02", rounding: "0.01") }
+
+      it "states PayableRoundingAmount between PrepaidAmount and PayableAmount" do
+        expect(total.element_children.map(&:name))
+          .to eq(%w[LineExtensionAmount TaxExclusiveAmount TaxInclusiveAmount PrepaidAmount
+                    PayableRoundingAmount PayableAmount])
+        expect(xml).to include('<cbc:PayableRoundingAmount currencyID="EUR">0.01</cbc:PayableRoundingAmount>')
+      end
+
+      it "keeps TaxInclusiveAmount at net + VAT and adds the rounding to PayableAmount (BR-CO-16)" do
+        expect(total.at_xpath("./cbc:TaxInclusiveAmount", namespaces).text).to eq("0.02")
+        expect(total.at_xpath("./cbc:PrepaidAmount", namespaces).text).to eq("0.03")
+        expect(total.at_xpath("./cbc:PayableAmount", namespaces).text).to eq("0.00")
+      end
+    end
+
+    context "when the rounding is negative" do
+      let(:invoice) { small_invoice(net: "0.03", rounding: "-0.01") }
+
+      it "keeps the sign" do
+        expect(total.at_xpath("./cbc:PayableRoundingAmount", namespaces).text).to eq("-0.01")
+        expect(total.at_xpath("./cbc:TaxInclusiveAmount", namespaces).text).to eq("0.04")
+        expect(total.at_xpath("./cbc:PayableAmount", namespaces).text).to eq("0.00")
+      end
+    end
+  end
+
+  context "without rounding_amount" do
+    it "omits cbc:PayableRoundingAmount and writes the same document as a zero rounding" do
+      expect(xml).not_to include("PayableRoundingAmount")
+      expect(described_class.generate(invoice.with(rounding_amount: 0))).to eq(xml)
+    end
+  end
+
   it "always emits BuyerReference (falls back to invoice_number)" do
     inv = Einvoicing::Invoice.new(
       invoice_number: "INV-2024-001",

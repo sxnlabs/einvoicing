@@ -363,6 +363,42 @@ invoice.tax_total_in_tax_currency  # => 1692.80 (EUR)
 The FR validator flags a declared `tax_currency` with no `tax_exchange_rate`,
 since the document could not satisfy BR-53.
 
+## Prepaid Amount and Rounding
+
+An amount already paid (BT-113, a deposit or a *retenue de garantie*) and a
+rounding (BT-114) both move the amount due without touching the VAT base or
+the gross total (EN 16931 BR-CO-16):
+
+```text
+due_amount (BT-115) = gross_total (BT-112) − prepaid_amount (BT-113) + rounding_amount (BT-114)
+```
+
+The rounding is for a total no whole-cent net amount can reach. VAT is
+computed once on the net total (BR-S-09), so at 20 % a 0.02 € net gives 0.02 €
+gross and 0.03 € gives 0.04 €: an invoice for the 0.03 € a card payment
+actually collected cannot be written with VAT alone. State the cent as a
+rounding:
+
+```ruby
+invoice = Einvoicing::Invoice.new(
+  # ... other fields ...
+  lines: [ Einvoicing::LineItem.new(description: "SMS", quantity: 1,
+                                    unit_price: BigDecimal("0.02"), vat_rate: 0.20) ],
+  prepaid_amount:  BigDecimal("0.03"),  # BT-113 — what was paid
+  rounding_amount: BigDecimal("0.01")   # BT-114 — positive or negative
+)
+
+invoice.gross_total  # BT-112 => 0.02 (net + VAT, unchanged)
+invoice.due_amount   # BT-115 => 0.00
+```
+
+CII writes `ram:RoundingAmount` before `ram:GrandTotalAmount`, UBL
+`cbc:PayableRoundingAmount` before `cbc:PayableAmount`; both are left out when
+the rounding is zero, so existing documents do not change. The FR validator
+accepts a prepaid amount up to `gross_total + rounding_amount`, and refuses a
+rounding of one currency unit or more: a larger difference changes the price,
+and belongs in an allowance or a charge, which carry their VAT.
+
 ## Payment Means
 
 Add IBAN, BIC, and UNCL4461 payment type code to the invoice. Both CII and UBL generators emit the appropriate elements automatically.

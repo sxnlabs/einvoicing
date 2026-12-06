@@ -343,6 +343,49 @@ RSpec.describe Einvoicing::Validators::FR do
     end
   end
 
+  describe "rounding_amount validation (BT-114)" do
+    # Gross total 0.02 (0.02 net at 20 % VAT, whose VAT rounds to 0.00).
+    def small_invoice(prepaid:, rounding:)
+      Fixtures.invoice.with(
+        lines:           [ Einvoicing::LineItem.new(description: "Texto", quantity: 1,
+                                                    unit_price: BigDecimal("0.02"), vat_rate: BigDecimal("0.20")) ],
+        prepaid_amount:  BigDecimal(prepaid),
+        rounding_amount: BigDecimal(rounding)
+      )
+    end
+
+    def error_codes(inv)
+      described_class.validate(inv).map { |e| e[:error] }
+    end
+
+    it "accepts a prepaid amount equal to the gross total plus the rounding" do
+      expect(error_codes(small_invoice(prepaid: "0.03", rounding: "0.01")))
+        .not_to include(:prepaid_amount_exceeds_total, :rounding_amount_out_of_range)
+    end
+
+    it "reports a prepaid amount above the gross total plus the rounding" do
+      errors = described_class.validate(small_invoice(prepaid: "0.04", rounding: "0.01"))
+      expect(errors).to include(a_hash_including(field: :prepaid_amount, error: :prepaid_amount_exceeds_total))
+    end
+
+    it "reports a prepaid amount the negative rounding no longer covers" do
+      expect(error_codes(small_invoice(prepaid: "0.02", rounding: "-0.01")))
+        .to include(:prepaid_amount_exceeds_total)
+    end
+
+    it "accepts a rounding just under one currency unit, either sign" do
+      expect(error_codes(small_invoice(prepaid: "0", rounding: "0.99"))).not_to include(:rounding_amount_out_of_range)
+      expect(error_codes(small_invoice(prepaid: "0", rounding: "-0.99"))).not_to include(:rounding_amount_out_of_range)
+    end
+
+    it "reports a rounding of one currency unit or more, either sign" do
+      [ "1", "-1", "25" ].each do |rounding|
+        errors = described_class.validate(small_invoice(prepaid: "0", rounding: rounding))
+        expect(errors).to include(a_hash_including(field: :rounding_amount, error: :rounding_amount_out_of_range))
+      end
+    end
+  end
+
   describe "IBAN/BIC validation" do
     it "reports invalid IBAN" do
       inv = Einvoicing::Invoice.new(

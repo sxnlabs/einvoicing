@@ -226,6 +226,73 @@ RSpec.describe Einvoicing::Formats::CII do
     end
   end
 
+  # 0.03 € paid at 20 % VAT: no whole-cent net amount reaches it, so the
+  # missing cent is stated as BT-114 and GrandTotalAmount stays net + VAT.
+  context "with rounding_amount (BT-114)" do
+    let(:namespaces) do
+      { "ram" => "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" }
+    end
+    let(:summation) do
+      Nokogiri::XML(xml).at_xpath("//ram:SpecifiedTradeSettlementHeaderMonetarySummation", namespaces)
+    end
+
+    def small_invoice(net:, rounding:)
+      Fixtures.invoice.with(
+        lines:           [ Einvoicing::LineItem.new(description: "Texto", quantity: 1,
+                                                    unit_price: BigDecimal(net), vat_rate: BigDecimal("0.20")) ],
+        prepaid_amount:  BigDecimal("0.03"),
+        rounding_amount: BigDecimal(rounding)
+      )
+    end
+
+    before { require "nokogiri" }
+
+    context "when the rounding is positive" do
+      let(:invoice) { small_invoice(net: "0.02", rounding: "0.01") }
+
+      it "states RoundingAmount between TaxTotalAmount and GrandTotalAmount" do
+        names = summation.element_children.map(&:name)
+        expect(names).to eq(%w[LineTotalAmount TaxBasisTotalAmount TaxTotalAmount RoundingAmount
+                               GrandTotalAmount TotalPrepaidAmount DuePayableAmount])
+      end
+
+      it "keeps GrandTotalAmount at net + VAT and adds the rounding to the amount due (BR-CO-16)" do
+        expect(summation.at_xpath("./ram:RoundingAmount", namespaces).text).to eq("0.01")
+        expect(summation.at_xpath("./ram:GrandTotalAmount", namespaces).text).to eq("0.02")
+        expect(summation.at_xpath("./ram:TotalPrepaidAmount", namespaces).text).to eq("0.03")
+        expect(summation.at_xpath("./ram:DuePayableAmount", namespaces).text).to eq("0.00")
+      end
+
+      it "generates XSD-valid CII XML" do
+        errors = validate_against_xsd(xml, "EN16931")
+        expect(errors).to be_empty, "XSD errors: #{errors.map(&:message).join(', ')}"
+      end
+    end
+
+    context "when the rounding is negative" do
+      let(:invoice) { small_invoice(net: "0.03", rounding: "-0.01") }
+
+      it "keeps the sign" do
+        expect(summation.at_xpath("./ram:RoundingAmount", namespaces).text).to eq("-0.01")
+        expect(summation.at_xpath("./ram:GrandTotalAmount", namespaces).text).to eq("0.04")
+        expect(summation.at_xpath("./ram:TotalPrepaidAmount", namespaces).text).to eq("0.03")
+        expect(summation.at_xpath("./ram:DuePayableAmount", namespaces).text).to eq("0.00")
+      end
+
+      it "generates XSD-valid CII XML" do
+        errors = validate_against_xsd(xml, "EN16931")
+        expect(errors).to be_empty, "XSD errors: #{errors.map(&:message).join(', ')}"
+      end
+    end
+  end
+
+  context "without rounding_amount" do
+    it "omits RoundingAmount and writes the same document as a zero rounding" do
+      expect(xml).not_to include("RoundingAmount")
+      expect(described_class.generate(invoice.with(rounding_amount: 0))).to eq(xml)
+    end
+  end
+
   context "with multiple VAT rates" do
     let(:lines) do
       [

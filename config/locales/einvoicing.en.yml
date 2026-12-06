@@ -12,6 +12,7 @@ en:
         bic_invalid: "BIC format is invalid (8 or 11 characters)"
         prepaid_amount_negative: "Prepaid amount cannot be negative"
         prepaid_amount_exceeds_total: "Prepaid amount cannot exceed the invoice total"
+        rounding_amount_out_of_range: "Rounding amount must stay under one unit of the invoice currency: a larger difference is an allowance or a charge, not a rounding"
         tax_exchange_rate_missing: "A VAT accounting currency (BT-6) requires tax_exchange_rate so the VAT total can be restated in it (BT-111)"
       seller:
         name_missing: "Seller name is required"

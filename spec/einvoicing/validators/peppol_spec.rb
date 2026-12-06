@@ -84,6 +84,21 @@ RSpec.describe Einvoicing::Validators::Peppol do
       expect(errors).to be_empty, "Expected 0 Peppol errors, got: #{errors.map { |e| e[:field] }.join(', ')}"
     end
 
+    # BR-CO-16 with BT-114: PayableAmount = TaxInclusiveAmount − PrepaidAmount
+    # + PayableRoundingAmount. 0.03 € paid on a 0.02 € gross total.
+    it "accepts an invoice whose amount due carries a rounding amount" do
+      line = Einvoicing::LineItem.new(description: "Texto", quantity: 1,
+        unit_price: BigDecimal("0.02"), vat_rate: BigDecimal("0.20"))
+      errors = described_class.validate_ubl(
+        Einvoicing::Formats::UBL.generate(
+          peppol_invoice.with(lines: [ line ], prepaid_amount: BigDecimal("0.03"),
+                              rounding_amount: BigDecimal("0.01"))
+        )
+      )
+
+      expect(errors).to be_empty, "Expected 0 Peppol errors, got: #{errors.map { |e| e[:field] }.join(', ')}"
+    end
+
     it "returns errors for malformed XML" do
       errors = described_class.validate_ubl("<not-ubl/>")
       expect(errors).to be_an(Array)

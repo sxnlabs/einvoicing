@@ -206,9 +206,20 @@ module Einvoicing
         if invoice.prepaid_amount.negative?
           errors << { field: :prepaid_amount, error: :prepaid_amount_negative,
                       message: Einvoicing::I18n.t("errors.invoice.prepaid_amount_negative") }
-        elsif invoice.prepaid_amount > invoice.gross_total
+        elsif invoice.prepaid_amount > invoice.gross_total + invoice.rounding_amount
+          # With a rounding (BT-114) the prepaid amount may settle the rounded
+          # total: 0.03 € paid on a 0.02 € gross total rounded up by 0.01 €.
           errors << { field: :prepaid_amount, error: :prepaid_amount_exceeds_total,
                       message: Einvoicing::I18n.t("errors.invoice.prepaid_amount_exceeds_total") }
+        end
+        # A rounding absorbs what is left below the smallest unit a payment
+        # can be rounded to; the coarsest rounding in use, to a whole unit of
+        # the currency, never reaches one. Anything larger changes the price,
+        # and belongs in an allowance or a charge (BG-20 / BG-21), which carry
+        # their VAT, rather than in an amount outside the VAT base.
+        if invoice.rounding_amount.abs >= 1
+          errors << { field: :rounding_amount, error: :rounding_amount_out_of_range,
+                      message: Einvoicing::I18n.t("errors.invoice.rounding_amount_out_of_range") }
         end
         errors
       end
