@@ -138,6 +138,16 @@ RSpec.describe Einvoicing::Invoice do
       expect(inv.rounding_amount).to eq(BigDecimal("0.01"))
     end
 
+    it "holds a sub-cent rounding to the cent, so the amount due matches the documents" do
+      inv = small_invoice(net: "0.02", prepaid: "0", rounding: BigDecimal("0.005"))
+
+      expect(inv.rounding_amount).to eq(BigDecimal("0.01"))
+      expect(inv.due_amount).to eq(BigDecimal("0.03"))
+      xml = Einvoicing.xml(inv, format: :cii)
+      expect(xml).to include("<ram:RoundingAmount>0.01</ram:RoundingAmount>")
+      expect(xml).to include("<ram:DuePayableAmount>0.03</ram:DuePayableAmount>")
+    end
+
     it "tolerates an explicit nil rounding_amount" do
       inv = small_invoice(net: "0.02", prepaid: "0", rounding: nil)
 

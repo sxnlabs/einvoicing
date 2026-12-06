@@ -75,7 +75,10 @@ module Einvoicing
         original_invoice_number: original_invoice_number,
         original_invoice_date: original_invoice_date,
         prepaid_amount: prepaid_amount.nil? ? BigDecimal(0) : BigDecimal(prepaid_amount.to_s),
-        rounding_amount: rounding_amount.nil? ? BigDecimal(0) : BigDecimal(rounding_amount.to_s)
+        # Held to the cent like every amount the documents state: a sub-cent
+        # rounding would print as 0.01 while the amount due kept 0.005, and
+        # the two would no longer add up (BR-CO-16).
+        rounding_amount: rounding_amount.nil? ? BigDecimal(0) : BigDecimal(rounding_amount.to_s).round(2, :half_up)
       )
     end
 
