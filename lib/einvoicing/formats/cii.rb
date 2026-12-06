@@ -228,6 +228,9 @@ module Einvoicing
               b.text("ram:TaxTotalAmount", format_amount(converted),
                      "currencyID" => invoice.tax_currency)
             end
+            # BT-114 — sits between the VAT total and the grand total in the
+            # Factur-X EN16931 sequence. Omitted at zero, as before.
+            b.text("ram:RoundingAmount",     format_amount(invoice.rounding_amount)) unless invoice.rounding_amount.zero?
             b.text("ram:GrandTotalAmount",   format_amount(invoice.gross_total))
             b.text("ram:TotalPrepaidAmount", format_amount(invoice.prepaid_amount)) if invoice.prepaid_amount.positive?
             b.text("ram:DuePayableAmount",   format_amount(invoice.due_amount))

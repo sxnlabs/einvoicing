@@ -12,6 +12,7 @@ fr:
         bic_invalid: "Le format du BIC est invalide (8 ou 11 caractères)"
         prepaid_amount_negative: "Le montant déjà payé ne peut pas être négatif"
         prepaid_amount_exceeds_total: "Le montant déjà payé ne peut pas dépasser le total de la facture"
+        rounding_amount_out_of_range: "L'arrondi doit rester inférieur à une unité de la devise de la facture : un écart plus grand est une remise ou des frais, pas un arrondi"
         tax_exchange_rate_missing: "Une devise de comptabilisation de la TVA (BT-6) impose tax_exchange_rate pour exprimer le total de TVA dans cette devise (BT-111)"
       seller:
         name_missing: "Le nom du vendeur est requis"

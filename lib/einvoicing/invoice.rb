@@ -39,7 +39,8 @@ module Einvoicing
     :document_type,
     :original_invoice_number,
     :original_invoice_date,
-    :prepaid_amount
+    :prepaid_amount,
+    :rounding_amount
   ) do
     def initialize(invoice_number:, issue_date:, seller:, buyer:, lines:,
                    allowances: [], charges: [],
@@ -48,7 +49,7 @@ module Einvoicing
                    payment_reference: nil, note: nil,
                    payment_means_code: nil, iban: nil, bic: nil,
                    document_type: :invoice, original_invoice_number: nil, original_invoice_date: nil,
-                   prepaid_amount: BigDecimal(0))
+                   prepaid_amount: BigDecimal(0), rounding_amount: BigDecimal(0))
       allowances = allowances || []
       charges = charges || []
       computed_breakdown = tax_breakdown || compute_tax_breakdown(lines, allowances, charges)
@@ -73,7 +74,11 @@ module Einvoicing
         document_type: document_type,
         original_invoice_number: original_invoice_number,
         original_invoice_date: original_invoice_date,
-        prepaid_amount: prepaid_amount.nil? ? BigDecimal(0) : BigDecimal(prepaid_amount.to_s)
+        prepaid_amount: prepaid_amount.nil? ? BigDecimal(0) : BigDecimal(prepaid_amount.to_s),
+        # Held to the cent like every amount the documents state: a sub-cent
+        # rounding would print as 0.01 while the amount due kept 0.005, and
+        # the two would no longer add up (BR-CO-16).
+        rounding_amount: rounding_amount.nil? ? BigDecimal(0) : BigDecimal(rounding_amount.to_s).round(2, :half_up)
       )
     end
 
@@ -129,11 +134,13 @@ module Einvoicing
       (net_total + tax_total).round(2, :half_up)
     end
 
-    # Amount due after deducting any retained/prepaid amount (BT-113).
-    # VAT remains due on the full gross_total — only the payable balance is reduced
-    # (EN 16931 BR-CO-16: DuePayableAmount = GrandTotal − TotalPrepaidAmount).
+    # Amount due for payment (BT-115) — EN 16931 BR-CO-16:
+    # GrandTotal − TotalPrepaidAmount (BT-113) + RoundingAmount (BT-114).
+    # VAT remains due on the full gross_total: a prepaid amount or a rounding
+    # only moves the payable balance. The rounding is what makes a paid total
+    # reachable when no whole-cent net amount gives it (0.03 € at 20 % VAT).
     def due_amount
-      gross_total - prepaid_amount
+      gross_total - prepaid_amount + rounding_amount
     end
 
     # BT-6 is set and differs from the invoice currency (BT-5), so BR-53 requires

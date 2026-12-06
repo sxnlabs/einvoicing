@@ -207,6 +207,11 @@ module Einvoicing
             b.text("cbc:PrepaidAmount", format_amount(invoice.prepaid_amount),
                    "currencyID" => invoice.currency)
           end
+          # BT-114 — UBL 2.1 places it between PrepaidAmount and PayableAmount.
+          unless invoice.rounding_amount.zero?
+            b.text("cbc:PayableRoundingAmount", format_amount(invoice.rounding_amount),
+                   "currencyID" => invoice.currency)
+          end
           b.text("cbc:PayableAmount", format_amount(invoice.due_amount),
                  "currencyID" => invoice.currency)
         end
