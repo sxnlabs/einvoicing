@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-06
+
 ### Added
 - `rounding_amount` on `Invoice` (BT-114, `ram:RoundingAmount` in CII / `cbc:PayableRoundingAmount` in UBL), positive or negative, added to the amount due (BR-CO-16: `DuePayableAmount = GrandTotal − TotalPrepaidAmount + RoundingAmount`) while the gross total stays net + VAT. VAT is computed once on the net total (BR-S-09), so some paid totals are out of reach: at 20 % a 0.02 € net gives 0.02 € and 0.03 € gives 0.04 €, and an invoice settled by a 0.03 € payment could not say so. It now states 0.02 € gross, 0.03 € prepaid, 0.01 € rounding, 0.00 € due. Both elements are left out at zero, so existing documents are unchanged byte for byte
 - The FR validator accepts a prepaid amount up to `gross_total + rounding_amount`, and refuses a rounding of one currency unit or more (`rounding_amount_out_of_range`): the coarsest rounding in use, to a whole unit, never reaches one, and a larger difference is a price change that belongs in an allowance or a charge, which carry their VAT
