@@ -4,7 +4,7 @@
 # time SimpleCov starts are reported as entirely uncovered.
 require "simplecov"
 SimpleCov.start do
-  add_filter "/spec/"
+  skip "/spec/"
   enable_coverage :branch
 
   # A ratchet, not a target: these are the numbers this suite already reaches,
