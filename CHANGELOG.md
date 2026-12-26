@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-26
+
 ### Added
-- `notes:` on `Invoice`, an array of `Einvoicing::Note` (`content`, BT-22, and an optional UNTDID 4451 `subject_code`, BT-21). CII writes one `ram:IncludedNote` per note, `ram:Content` then `ram:SubjectCode`. UBL writes one `cbc:Note` per note, the code at the head of the text between hashes (`#ABU#…`), as the EN 16931 UBL binding does. Notes with blank content are left out. A retention of guarantee can now be stated as XP Z12-014 use case 26 wants it, with an `ABU` note
+- `notes:` on `Invoice`, an array of `Einvoicing::Note` (`content`, BT-22, and an optional UNTDID 4451 `subject_code`, BT-21). CII writes one `ram:IncludedNote` per note, `ram:Content` then `ram:SubjectCode`. UBL writes one `cbc:Note` per note, the code at the head of the text between hashes (`#ABU#…`), as the EN 16931 UBL binding does. Notes with blank content are left out, and a blank `subject_code` means no code. A retention of guarantee can now be stated as XP Z12-014 use case 26 wants it, with an `ABU` note
 - `payment_terms:` on `Invoice` (BT-20): `ram:SpecifiedTradePaymentTerms/ram:Description` in CII, before `ram:DueDateDateTime`, and `cac:PaymentTerms/cbc:Note` in UBL. CII used to write the payment terms block only for a `due_date`; it is now written when either is present, which also satisfies BR-CO-25 on an invoice with an amount due and no due date
 - `Invoice#document_notes` lists every note the documents state, the legacy `note` first
 
