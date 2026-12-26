@@ -399,6 +399,37 @@ accepts a prepaid amount up to `gross_total + rounding_amount`, and refuses a
 rounding of one currency unit or more: a larger difference changes the price,
 and belongs in an allowance or a charge, which carry their VAT.
 
+## Notes and Payment Terms
+
+An invoice carries any number of notes (BG-1), each a text (BT-22) with an
+optional UNTDID 4451 subject code (BT-21), and its payment terms as text
+(BT-20). A retention of guarantee stated in full (XP Z12-014, use case 26)
+uses both:
+
+```ruby
+invoice = Einvoicing::Invoice.new(
+  # ... other fields ...
+  notes: [
+    Einvoicing::Note.new(content: "Retenue de garantie de 5 % (1 260,00 EUR)", subject_code: "ABU"),
+    Einvoicing::Note.new(content: "Chantier rue de Brest")  # no subject code
+  ],
+  payment_terms: "23 940,00 EUR à réception ; 1 260,00 EUR à la levée de la retenue"
+)
+```
+
+CII writes one `ram:IncludedNote` per note (`ram:Content`, then
+`ram:SubjectCode`) and `ram:SpecifiedTradePaymentTerms/ram:Description`, with
+or without a `due_date`. UBL has no element for the subject code: each note
+becomes a `cbc:Note` that starts with the code between hashes
+(`#ABU#Retenue de garantie…`), and the terms go to `cac:PaymentTerms/cbc:Note`.
+Peppol BIS allows a single document-level note between parties that are not
+both German (PEPPOL-EN16931-R002): with more than one, the UBL is valid
+EN 16931 but `Validators::Peppol` reports R002.
+
+`note:` still works: it is a note without a subject code, written before
+`notes`. On a credit note it replaces the default "Credit note for invoice …"
+note, as it always has; `notes` are written after that default note.
+
 ## Payment Means
 
 Add IBAN, BIC, and UNCL4461 payment type code to the invoice. Both CII and UBL generators emit the appropriate elements automatically.

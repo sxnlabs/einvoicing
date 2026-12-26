@@ -446,6 +446,122 @@ RSpec.describe Einvoicing::Formats::CII do
     end
   end
 
+  describe "invoice notes (BG-1)" do
+    let(:namespaces) { { "ram" => described_class::RAM_NS, "udt" => described_class::UDT_NS } }
+    let(:document) do
+      require "nokogiri"
+      Nokogiri::XML(xml)
+    end
+    let(:abu) do
+      Einvoicing::Note.new(content: "Retenue de garantie de 5 % (1 260,00 EUR), payable à la levée des réserves",
+                           subject_code: "ABU")
+    end
+    let(:free) { Einvoicing::Note.new(content: "Chantier rue de Brest") }
+
+    def included_notes
+      document.xpath("//rsm:ExchangedDocument/ram:IncludedNote", namespaces.merge("rsm" => described_class::RSM_NS))
+    end
+
+    context "with several notes" do
+      let(:invoice) { Fixtures.invoice.with(notes: [ abu, free ]) }
+
+      it "writes one IncludedNote per note, Content before SubjectCode" do
+        expect(included_notes.map { |n| n.element_children.map(&:name) })
+          .to eq([ %w[Content SubjectCode], %w[Content] ])
+        expect(included_notes.map { |n| n.at_xpath("ram:Content", namespaces).text })
+          .to eq([ abu.content, free.content ])
+        expect(included_notes.first.at_xpath("ram:SubjectCode", namespaces).text).to eq("ABU")
+      end
+
+      it "is XSD-valid for the EN16931 profile" do
+        errors = validate_against_xsd(xml, "EN16931")
+        expect(errors).to be_empty, "XSD errors: #{errors.map(&:message).join(', ')}"
+      end
+    end
+
+    context "with the legacy note and notes" do
+      let(:invoice) { Fixtures.invoice.with(note: "Legacy", notes: [ abu ]) }
+
+      it "writes the legacy note first, without a subject code" do
+        expect(included_notes.map { |n| n.at_xpath("ram:Content", namespaces).text }).to eq([ "Legacy", abu.content ])
+        expect(included_notes.first.at_xpath("ram:SubjectCode", namespaces)).to be_nil
+      end
+    end
+
+    context "with a credit note that carries notes" do
+      let(:invoice) do
+        Fixtures.invoice.with(document_type: :credit_note, original_invoice_number: "FAC-2024-0042",
+                              original_invoice_date: Date.new(2024, 3, 15), notes: [ abu ])
+      end
+
+      it "keeps the default reference note and adds the given notes after it" do
+        expect(included_notes.map { |n| n.at_xpath("ram:Content", namespaces).text })
+          .to eq([ "Credit note for invoice FAC-2024-0042 dated 15/03/2024", abu.content ])
+      end
+
+      it "lets the legacy note replace the default one, as before" do
+        replaced = described_class.generate(invoice.with(note: "Contract cancellation"))
+        contents = Nokogiri::XML(replaced).xpath("//ram:IncludedNote/ram:Content", namespaces).map(&:text)
+
+        expect(contents).to eq([ "Contract cancellation", abu.content ])
+      end
+    end
+  end
+
+  describe "payment terms (BT-20)" do
+    let(:namespaces) { { "ram" => described_class::RAM_NS, "udt" => described_class::UDT_NS } }
+    let(:document) do
+      require "nokogiri"
+      Nokogiri::XML(xml)
+    end
+
+    def payment_terms
+      document.at_xpath("//ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms", namespaces)
+    end
+
+    context "with a due date" do
+      let(:invoice) { Fixtures.invoice.with(payment_terms: "95 % à réception, 5 % à la levée de la retenue") }
+
+      it "writes the Description before the DueDateDateTime" do
+        expect(payment_terms.element_children.map(&:name)).to eq(%w[Description DueDateDateTime])
+        expect(payment_terms.at_xpath("ram:Description", namespaces).text)
+          .to eq("95 % à réception, 5 % à la levée de la retenue")
+      end
+
+      it "is XSD-valid for the EN16931 profile" do
+        errors = validate_against_xsd(xml, "EN16931")
+        expect(errors).to be_empty, "XSD errors: #{errors.map(&:message).join(', ')}"
+      end
+    end
+
+    context "without a due date" do
+      let(:invoice) { Fixtures.invoice.with(due_date: nil, payment_terms: "À réception") }
+
+      it "still writes the payment terms, with only the Description" do
+        expect(payment_terms.element_children.map(&:name)).to eq(%w[Description])
+      end
+
+      it "is XSD-valid for the EN16931 profile" do
+        errors = validate_against_xsd(xml, "EN16931")
+        expect(errors).to be_empty, "XSD errors: #{errors.map(&:message).join(', ')}"
+      end
+    end
+
+    context "without payment terms" do
+      it "writes only the due date, as before" do
+        expect(payment_terms.element_children.map(&:name)).to eq(%w[DueDateDateTime])
+      end
+    end
+
+    context "with blank payment terms and no due date" do
+      let(:invoice) { Fixtures.invoice.with(due_date: nil, payment_terms: " ") }
+
+      it "writes no payment terms block" do
+        expect(payment_terms).to be_nil
+      end
+    end
+  end
+
   describe "document-level allowances and charges (BG-20 / BG-21)" do
     let(:invoice) do
       Fixtures.invoice.with(

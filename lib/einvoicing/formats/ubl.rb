@@ -32,6 +32,7 @@ module Einvoicing
           customer_party(b, invoice.buyer)
           billing_reference(b, invoice) if credit_note && invoice.original_invoice_number
           payment_means(b, invoice) if invoice.payment_means_code
+          payment_terms(b, invoice)
           invoice.allowances.each { |a| allowance_charge(b, a, invoice.currency, charge: false) }
           invoice.charges.each    { |c| allowance_charge(b, c, invoice.currency, charge: true) }
           tax_total(b, invoice)
@@ -52,12 +53,25 @@ module Einvoicing
         b.text("cbc:IssueDate",       format_date(invoice.issue_date))
         b.text("cbc:DueDate",         format_date(invoice.due_date)) if invoice.due_date
         b.text("cbc:InvoiceTypeCode", invoice.document_type == :credit_note ? "381" : "380")
-        b.text("cbc:Note",            invoice.note) if invoice.note
+        # UBL has no element for the subject code (BT-21): the EN 16931 UBL
+        # binding puts it at the head of the text, between hashes.
+        invoice.document_notes.each do |note|
+          text = note.subject_code.to_s.strip.empty? ? note.content : "##{note.subject_code}##{note.content}"
+          b.text("cbc:Note", text)
+        end
         b.text("cbc:DocumentCurrencyCode", invoice.currency)
         b.text("cbc:TaxCurrencyCode", invoice.tax_currency) if invoice.tax_accounting_currency?
         b.text("cbc:BuyerReference",  invoice.payment_reference || invoice.invoice_number)
       end
       private_class_method :header
+
+      # BT-20. Follows cac:PaymentMeans in the Invoice and CreditNote sequences.
+      def self.payment_terms(b, invoice)
+        return if invoice.payment_terms.to_s.strip.empty?
+
+        b.tag("cac:PaymentTerms") { b.text("cbc:Note", invoice.payment_terms) }
+      end
+      private_class_method :payment_terms
 
       def self.supplier_party(b, party)
         b.tag("cac:AccountingSupplierParty") do
