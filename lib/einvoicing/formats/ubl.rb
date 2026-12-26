@@ -56,7 +56,7 @@ module Einvoicing
         # UBL has no element for the subject code (BT-21): the EN 16931 UBL
         # binding puts it at the head of the text, between hashes.
         invoice.document_notes.each do |note|
-          text = note.subject_code.to_s.strip.empty? ? note.content : "##{note.subject_code}##{note.content}"
+          text = note.subject_code ? "##{note.subject_code}##{note.content}" : note.content
           b.text("cbc:Note", text)
         end
         b.text("cbc:DocumentCurrencyCode", invoice.currency)

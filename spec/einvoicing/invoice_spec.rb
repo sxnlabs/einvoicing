@@ -58,6 +58,11 @@ RSpec.describe Einvoicing::Invoice do
       expect(Einvoicing::Note.new(content: "Free text").subject_code).to be_nil
     end
 
+    # A blank form field gives "", which no UNTDID 4451 list holds (BR-CL-08).
+    it "treats a blank subject code as none" do
+      expect(Einvoicing::Note.new(content: "Free text", subject_code: " ").subject_code).to be_nil
+    end
+
     it "keeps the legacy note as a String and lists it first, without a code" do
       inv = Fixtures.invoice.with(note: "Legacy", notes: [ abu ])
 

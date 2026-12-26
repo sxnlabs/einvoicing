@@ -8,7 +8,11 @@ module Einvoicing
   # @example
   #   Einvoicing::Note.new(content: "Retenue de garantie de 5 %", subject_code: "ABU")
   Note = Data.define(:content, :subject_code) do
+    # A blank code, as a blank form field leaves it, means no code: "" is in
+    # no UNTDID 4451 list (BR-CL-08), and CII would write it as an empty
+    # ram:SubjectCode.
     def initialize(content:, subject_code: nil)
+      subject_code = nil if subject_code.to_s.strip.empty?
       super
     end
 

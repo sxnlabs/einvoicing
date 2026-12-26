@@ -294,6 +294,20 @@ RSpec.describe Einvoicing::Formats::UBL do
       end
     end
 
+    context "with a credit note" do
+      let(:invoice) do
+        Fixtures.invoice.with(document_type: :credit_note, original_invoice_number: "FAC-2024-0042",
+                              payment_means_code: 30, notes: [ abu ], payment_terms: "À réception")
+      end
+
+      it "keeps the CreditNote sequence" do
+        names = document.root.element_children.map(&:name)
+        expect(names.index("Note")).to be < names.index("DocumentCurrencyCode")
+        expect(names.index("PaymentTerms")).to eq(names.index("PaymentMeans") + 1)
+        expect(names.index("PaymentTerms")).to be < names.index("TaxTotal")
+      end
+    end
+
     it "writes no PaymentTerms without payment terms" do
       expect(xml).not_to include("cac:PaymentTerms")
     end
