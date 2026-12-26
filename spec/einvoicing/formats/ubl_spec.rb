@@ -257,6 +257,62 @@ RSpec.describe Einvoicing::Formats::UBL do
     expect(xml).not_to include("TaxCurrencyCode")
   end
 
+  describe "invoice notes (BG-1) and payment terms (BT-20)" do
+    let(:namespaces) { { "cbc" => described_class::CBC_NS, "cac" => described_class::CAC_NS } }
+    let(:document) do
+      require "nokogiri"
+      Nokogiri::XML(xml)
+    end
+    let(:abu) { Einvoicing::Note.new(content: "Retenue de garantie de 5 %", subject_code: "ABU") }
+    let(:free) { Einvoicing::Note.new(content: "Chantier rue de Brest") }
+
+    def notes
+      document.root.xpath("./cbc:Note", namespaces).map(&:text)
+    end
+
+    context "with the legacy note and notes" do
+      let(:invoice) { Fixtures.invoice.with(note: "Legacy", notes: [ abu, free ]) }
+
+      it "writes one Note per note, the subject code as a #CODE# prefix" do
+        expect(notes).to eq([ "Legacy", "#ABU#Retenue de garantie de 5 %", "Chantier rue de Brest" ])
+      end
+
+      it "keeps the notes between InvoiceTypeCode and DocumentCurrencyCode" do
+        names = document.root.element_children.map(&:name)
+        expect(names.index("Note")).to eq(names.index("InvoiceTypeCode") + 1)
+        expect(names.rindex("Note")).to eq(names.index("DocumentCurrencyCode") - 1)
+      end
+    end
+
+    context "with payment terms" do
+      let(:invoice) { Fixtures.invoice.with(payment_means_code: 30, payment_terms: "95 % à réception") }
+
+      it "writes cac:PaymentTerms/cbc:Note right after the payment means" do
+        names = document.root.element_children.map(&:name)
+        expect(names.index("PaymentTerms")).to eq(names.index("PaymentMeans") + 1)
+        expect(document.at_xpath("//cac:PaymentTerms/cbc:Note", namespaces).text).to eq("95 % à réception")
+      end
+    end
+
+    context "with a credit note" do
+      let(:invoice) do
+        Fixtures.invoice.with(document_type: :credit_note, original_invoice_number: "FAC-2024-0042",
+                              payment_means_code: 30, notes: [ abu ], payment_terms: "À réception")
+      end
+
+      it "keeps the CreditNote sequence" do
+        names = document.root.element_children.map(&:name)
+        expect(names.index("Note")).to be < names.index("DocumentCurrencyCode")
+        expect(names.index("PaymentTerms")).to eq(names.index("PaymentMeans") + 1)
+        expect(names.index("PaymentTerms")).to be < names.index("TaxTotal")
+      end
+    end
+
+    it "writes no PaymentTerms without payment terms" do
+      expect(xml).not_to include("cac:PaymentTerms")
+    end
+  end
+
   context "credit note" do
     let(:invoice) do
       Einvoicing::Invoice.new(

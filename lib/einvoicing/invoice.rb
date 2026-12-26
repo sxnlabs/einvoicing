@@ -33,6 +33,8 @@ module Einvoicing
     :tax_breakdown,
     :payment_reference,
     :note,
+    :notes,
+    :payment_terms,
     :payment_means_code,
     :iban,
     :bic,
@@ -46,7 +48,7 @@ module Einvoicing
                    allowances: [], charges: [],
                    due_date: nil, currency: "EUR", tax_currency: nil,
                    tax_exchange_rate: nil, tax_breakdown: nil,
-                   payment_reference: nil, note: nil,
+                   payment_reference: nil, note: nil, notes: [], payment_terms: nil,
                    payment_means_code: nil, iban: nil, bic: nil,
                    document_type: :invoice, original_invoice_number: nil, original_invoice_date: nil,
                    prepaid_amount: BigDecimal(0), rounding_amount: BigDecimal(0))
@@ -68,6 +70,8 @@ module Einvoicing
         tax_breakdown: computed_breakdown,
         payment_reference: payment_reference,
         note: note,
+        notes: notes || [],
+        payment_terms: payment_terms,
         payment_means_code: payment_means_code,
         iban: iban,
         bic: bic,
@@ -99,6 +103,13 @@ module Einvoicing
       end
 
       self.class.new(**attributes)
+    end
+
+    # Every note the documents state (BG-1), the legacy `note` first as a note
+    # without a subject code. Notes with blank content are left out. The two
+    # stay apart in storage so that #with does not fold one into the other.
+    def document_notes
+      [ (Note.new(content: note) unless note.nil?), *notes ].compact.reject(&:blank?)
     end
 
     # Sum of all line net amounts, before document-level adjustments (BT-106).

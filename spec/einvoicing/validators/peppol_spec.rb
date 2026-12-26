@@ -99,6 +99,28 @@ RSpec.describe Einvoicing::Validators::Peppol do
       expect(errors).to be_empty, "Expected 0 Peppol errors, got: #{errors.map { |e| e[:field] }.join(', ')}"
     end
 
+    # The retention of guarantee as XP Z12-014 use case 26 states it: one ABU
+    # note (BT-21/BT-22) and the payment terms (BT-20).
+    it "accepts a coded note and payment terms" do
+      note = Einvoicing::Note.new(content: "Retenue de garantie de 5 %", subject_code: "ABU")
+      errors = described_class.validate_ubl(
+        Einvoicing::Formats::UBL.generate(
+          peppol_invoice.with(notes: [ note ], payment_terms: "95 % à réception, 5 % à la levée de la retenue")
+        )
+      )
+
+      expect(errors).to be_empty, "Expected 0 Peppol errors, got: #{errors.map { |e| e[:field] }.join(', ')}"
+    end
+
+    # Peppol BIS allows a single document-level note between non-German
+    # parties; EN 16931 allows several. The generator writes what it is given.
+    it "reports PEPPOL-EN16931-R002 for more than one note" do
+      notes = [ Einvoicing::Note.new(content: "One"), Einvoicing::Note.new(content: "Two", subject_code: "AAI") ]
+      errors = described_class.validate_ubl(Einvoicing::Formats::UBL.generate(peppol_invoice.with(notes: notes)))
+
+      expect(errors.map { |e| e[:field] }).to include("PEPPOL-EN16931-R002")
+    end
+
     it "returns errors for malformed XML" do
       errors = described_class.validate_ubl("<not-ubl/>")
       expect(errors).to be_an(Array)

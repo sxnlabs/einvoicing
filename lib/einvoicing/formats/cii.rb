@@ -51,25 +51,51 @@ module Einvoicing
           b.tag("ram:IssueDateTime") do
             b.text("udt:DateTimeString", format_date(invoice.issue_date), "format" => "102")
           end
-          if (note = document_note(invoice))
+          document_notes(invoice).each do |note|
+            # Content then SubjectCode: the order of ram:NoteType.
             b.tag("ram:IncludedNote") do
-              b.text("ram:Content", note)
+              b.text("ram:Content", note.content)
+              b.text("ram:SubjectCode", note.subject_code)
             end
           end
         end
       end
       private_class_method :exchanged_document
 
-      def self.document_note(invoice)
-        return invoice.note unless invoice.note.to_s.strip.empty?
+      # BT-20 then BT-9, in the order of ram:TradePaymentTermsType. The block
+      # is written as soon as either is known.
+      def self.payment_terms(b, invoice)
+        description = invoice.payment_terms unless invoice.payment_terms.to_s.strip.empty?
+        return if description.nil? && invoice.due_date.nil?
+
+        b.tag("ram:SpecifiedTradePaymentTerms") do
+          b.text("ram:Description", description)
+          if invoice.due_date
+            b.tag("ram:DueDateDateTime") do
+              b.text("udt:DateTimeString", format_date(invoice.due_date), "format" => "102")
+            end
+          end
+        end
+      end
+      private_class_method :payment_terms
+
+      # A credit note states the invoice it corrects in a default note. The
+      # legacy `note` replaces it, as it always has; `notes` come in addition.
+      def self.document_notes(invoice)
+        default = credit_note_reference(invoice) if invoice.note.to_s.strip.empty?
+        [ default, *invoice.document_notes ].compact
+      end
+      private_class_method :document_notes
+
+      def self.credit_note_reference(invoice)
         return unless invoice.document_type == :credit_note
         return if invoice.original_invoice_number.to_s.strip.empty?
 
         note = "Credit note for invoice #{invoice.original_invoice_number}"
         note += " dated #{format_display_date(invoice.original_invoice_date)}" if invoice.original_invoice_date
-        note
+        Note.new(content: note)
       end
-      private_class_method :document_note
+      private_class_method :credit_note_reference
 
       def self.supply_chain_trade_transaction(b, invoice, profile)
         b.tag("rsm:SupplyChainTradeTransaction") do
@@ -207,13 +233,7 @@ module Einvoicing
           invoice.allowances.each { |allowance| trade_allowance_charge(b, allowance, charge: false) }
           invoice.charges.each    { |charge|    trade_allowance_charge(b, charge,    charge: true) }
 
-          if invoice.due_date
-            b.tag("ram:SpecifiedTradePaymentTerms") do
-              b.tag("ram:DueDateDateTime") do
-                b.text("udt:DateTimeString", format_date(invoice.due_date), "format" => "102")
-              end
-            end
-          end
+          payment_terms(b, invoice)
 
           b.tag("ram:SpecifiedTradeSettlementHeaderMonetarySummation") do
             b.text("ram:LineTotalAmount",    format_amount(invoice.line_total))

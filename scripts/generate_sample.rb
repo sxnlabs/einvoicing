@@ -89,7 +89,12 @@ invoice = Einvoicing::Invoice.new(
   buyer:              buyer,
   lines:              lines,
   payment_reference:  "FAC-2024-0042",
-  note:               "Conditions de paiement : 30 jours net",
+  payment_terms:      "Conditions de paiement : 30 jours net",
+  # Coded notes (BT-21), so Mustang checks the subject codes against UNTDID 4451
+  notes:              [
+    Einvoicing::Note.new(content: "Indemnité forfaitaire pour frais de recouvrement : 40 €", subject_code: "PMT"),
+    Einvoicing::Note.new(content: "Pénalités de retard : trois fois le taux d'intérêt légal", subject_code: "PMD")
+  ],
   payment_means_code: 30,
   iban:               "FR7630006000011234567890189",
   bic:                "BNPAFRPP"
@@ -179,7 +184,8 @@ pdf = Prawn::Document.new(page_size: "A4", margin: [ 40, 40, 40, 40 ]) do |d|
   end
 
   d.move_down 40
-  d.text invoice.note.to_s, size: 8, color: "555555"
+  d.text invoice.payment_terms.to_s, size: 8, color: "555555"
+  invoice.notes.each { |note| d.text note.content, size: 8, color: "555555" }
   d.move_down 6
   d.text "Facture conforme à l'EN 16931 — Format Factur-X EN16931", size: 7, color: "777777", align: :center
 end

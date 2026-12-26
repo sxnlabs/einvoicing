@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `notes:` on `Invoice`, an array of `Einvoicing::Note` (`content`, BT-22, and an optional UNTDID 4451 `subject_code`, BT-21). CII writes one `ram:IncludedNote` per note, `ram:Content` then `ram:SubjectCode`. UBL writes one `cbc:Note` per note, the code at the head of the text between hashes (`#ABU#…`), as the EN 16931 UBL binding does. Notes with blank content are left out. A retention of guarantee can now be stated as XP Z12-014 use case 26 wants it, with an `ABU` note
+- `payment_terms:` on `Invoice` (BT-20): `ram:SpecifiedTradePaymentTerms/ram:Description` in CII, before `ram:DueDateDateTime`, and `cac:PaymentTerms/cbc:Note` in UBL. CII used to write the payment terms block only for a `due_date`; it is now written when either is present, which also satisfies BR-CO-25 on an invoice with an amount due and no due date
+- `Invoice#document_notes` lists every note the documents state, the legacy `note` first
+
+### Changed
+- `note:` is kept and means a note without a subject code, written before `notes`. On a credit note it still replaces the default "Credit note for invoice …" note; `notes` alone are written after that default note instead of replacing it. A whitespace-only `note` is no longer written as an empty `cbc:Note` in UBL. Documents built without `notes` or `payment_terms` are unchanged
+- Peppol BIS accepts a single document-level note between parties that are not both German (PEPPOL-EN16931-R002). The UBL generator writes every note it is given, so with more than one `Validators::Peppol` reports R002
+
 ## [0.11.0] - 2026-12-06
 
 ### Added

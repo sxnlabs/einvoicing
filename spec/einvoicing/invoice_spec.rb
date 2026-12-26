@@ -45,6 +45,53 @@ RSpec.describe Einvoicing::Invoice do
     end
   end
 
+  describe "notes (BG-1) and payment terms (BT-20)" do
+    let(:abu) { Einvoicing::Note.new(content: "Retenue de garantie de 5 %", subject_code: "ABU") }
+
+    it "defaults to no notes and no payment terms" do
+      expect(invoice.notes).to eq([])
+      expect(invoice.payment_terms).to be_nil
+      expect(invoice.document_notes).to eq([])
+    end
+
+    it "makes the subject code optional" do
+      expect(Einvoicing::Note.new(content: "Free text").subject_code).to be_nil
+    end
+
+    # A blank form field gives "", which no UNTDID 4451 list holds (BR-CL-08).
+    it "treats a blank subject code as none" do
+      expect(Einvoicing::Note.new(content: "Free text", subject_code: " ").subject_code).to be_nil
+    end
+
+    it "keeps the legacy note as a String and lists it first, without a code" do
+      inv = Fixtures.invoice.with(note: "Legacy", notes: [ abu ])
+
+      expect(inv.note).to eq("Legacy")
+      expect(inv.document_notes).to eq([ Einvoicing::Note.new(content: "Legacy"), abu ])
+    end
+
+    it "treats nil notes as none" do
+      expect(Fixtures.invoice.with(notes: nil).notes).to eq([])
+    end
+
+    it "drops notes whose content is blank" do
+      inv = Fixtures.invoice.with(note: "  ", notes: [ Einvoicing::Note.new(content: " ", subject_code: "ABU"), abu ])
+
+      expect(inv.document_notes).to eq([ abu ])
+    end
+
+    it "does not duplicate notes when copied with #with" do
+      inv = Fixtures.invoice.with(note: "Legacy", notes: [ abu ]).with(currency: "EUR")
+
+      expect(inv.notes).to eq([ abu ])
+      expect(inv.document_notes.size).to eq(2)
+    end
+
+    it "stores the payment terms" do
+      expect(Fixtures.invoice.with(payment_terms: "95 % à réception").payment_terms).to eq("95 % à réception")
+    end
+  end
+
   describe "prepaid_amount (BT-113, retenue de garantie)" do
     it "defaults due_amount to gross_total when no prepaid amount is set" do
       expect(invoice.prepaid_amount).to eq(BigDecimal("0"))
