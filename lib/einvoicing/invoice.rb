@@ -180,23 +180,28 @@ module Einvoicing
     # BT-117 = BT-116 × BT-119. Summing rounded line VAT drifts by a cent per
     # few dozen lines and a strict validator rejects the invoice.
     def compute_tax_breakdown(lines, allowances, charges)
-      key = ->(item) { [ item.vat_rate, item.category ] }
+      # Grouped on the decimal value: 0.2, "0.20" and BigDecimal("0.20") are one
+      # rate, and BR-S-08 wants one breakdown for it.
+      key = ->(item) { [ item.vat_rate && BigDecimal(item.vat_rate.to_s), item.category ] }
       grouped_lines      = lines.group_by(&key)
       grouped_allowances = allowances.group_by(&key)
       grouped_charges    = charges.group_by(&key)
 
-      (grouped_lines.keys | grouped_allowances.keys | grouped_charges.keys).map do |(rate, category)|
-        k = [ rate, category ]
+      (grouped_lines.keys | grouped_allowances.keys | grouped_charges.keys).map do |k|
         rate_lines      = grouped_lines.fetch(k, [])
         rate_allowances = grouped_allowances.fetch(k, [])
         rate_charges    = grouped_charges.fetch(k, [])
+        items           = rate_lines + rate_allowances + rate_charges
+        # The rate is handed on as the caller typed it, not as the key.
+        rate     = items.first.vat_rate
+        category = k.last
 
         taxable = (sum_of(rate_lines, :net_amount) -
                    sum_of(rate_allowances, :amount) +
                    sum_of(rate_charges, :amount)).round(2, :half_up)
         tax_amt = (taxable * Tax.effective_rate(rate: rate, category: category)).round(2, :half_up)
 
-        reason, reason_code = exemption_for(rate_lines + rate_allowances + rate_charges)
+        reason, reason_code = exemption_for(items)
 
         Tax.new(rate: rate, taxable_amount: taxable, tax_amount: tax_amt, category: category,
                 exemption_reason: reason, exemption_reason_code: reason_code)
