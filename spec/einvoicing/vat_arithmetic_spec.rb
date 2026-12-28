@@ -59,6 +59,40 @@ RSpec.describe Einvoicing::Invoice do
   end
   end
 
+  # BR-S-08 wants one breakdown per category and rate: the Ruby type the caller
+  # used for the rate must not split it.
+  describe "equal VAT rates of different types (BR-S-08)" do
+    def breakdown(line_rates:, allowance_rate: nil, charge_rate: nil)
+      lines = line_rates.map do |rate|
+        Einvoicing::LineItem.new(description: "Item", quantity: 1, unit_price: 1000, vat_rate: rate)
+      end
+      adjustment = ->(amount, rate) { Einvoicing::AllowanceCharge.new(amount: amount, vat_rate: rate, reason: "r") }
+      Fixtures.invoice(lines: lines).with(
+        allowances: allowance_rate ? [ adjustment.call("100", allowance_rate) ] : [],
+        charges:    charge_rate ? [ adjustment.call("50", charge_rate) ] : []
+      ).tax_breakdown
+    end
+
+    it "groups Float, BigDecimal and String forms of one rate" do
+      taxes = breakdown(line_rates: [ BigDecimal("0.20"), 0.2 ], allowance_rate: 0.20, charge_rate: "0.20")
+
+      expect(taxes.map(&:taxable_amount)).to eq([ BigDecimal("1950") ])
+      expect(taxes.first.tax_amount).to eq(BigDecimal("390"))
+    end
+
+    it "keeps the rate as the first item gave it" do
+      expect(breakdown(line_rates: [ 0.2 ], allowance_rate: BigDecimal("0.2")).first.rate).to be_a(Float)
+    end
+
+    it "keeps different rates apart" do
+      expect(breakdown(line_rates: [ 0.2, BigDecimal("0.055") ]).size).to eq(2)
+    end
+
+    it "still bills a nil rate at zero" do
+      expect(breakdown(line_rates: [ nil ]).map(&:tax_amount)).to eq([ BigDecimal("0") ])
+    end
+  end
+
   describe "VAT accounting currency (BT-6 / BT-111, BR-53)" do
     def usd_invoice(**overrides)
       Einvoicing::Invoice.new(
