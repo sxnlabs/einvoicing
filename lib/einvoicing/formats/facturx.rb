@@ -78,10 +78,10 @@ module Einvoicing
         })
 
         # 2. Register in the EmbeddedFiles name tree.
-        doc.catalog[:Names] ||= doc.add({})
-        names_dict = doc.catalog[:Names]
-        names_dict[:EmbeddedFiles] ||= doc.add({ Names: [] })
-        names_dict[:EmbeddedFiles][:Names] << FILENAME << filespec
+        #    The tree must stay sorted, and an invoice embedded earlier is replaced.
+        names = doc.catalog.names
+        names[:EmbeddedFiles] ||= doc.add({}, type: HexaPDF::NameTreeNode)
+        names[:EmbeddedFiles].add_entry(FILENAME, filespec)
 
         # 3. Set AF array on the catalog.
         doc.catalog[:AF] = [ filespec ]

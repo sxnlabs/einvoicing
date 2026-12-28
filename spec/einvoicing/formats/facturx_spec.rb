@@ -53,6 +53,34 @@ RSpec.describe Einvoicing::Formats::FacturX do
       expect(content.force_encoding("UTF-8")).to include("<Invoice>")
     end
 
+    def attachments(pdf)
+      names = HexaPDF::Document.new(io: StringIO.new(pdf)).catalog.names[:EmbeddedFiles]
+      names.each_entry.to_h { |name, filespec| [ name, filespec[:EF][:F].stream ] }
+    end
+
+    it "replaces the invoice of a PDF that already is a Factur-X" do
+      first  = described_class.embed(minimal_pdf, "<old/>")
+      result = described_class.embed(first, "<new/>")
+      doc    = HexaPDF::Document.new(io: StringIO.new(result))
+
+      expect(doc.catalog.names[:EmbeddedFiles].each_entry.count).to eq(1)
+      expect(attachments(result)).to eq("factur-x.xml" => "<new/>")
+      expect(doc.catalog[:AF].map { |filespec| filespec[:EF][:F].stream }).to eq([ "<new/>" ])
+      expect(doc.each.count { |object| object.type == :EmbeddedFile }).to eq(1)
+    end
+
+    it "keeps the other attachments of the source PDF" do
+      doc = HexaPDF::Document.new
+      doc.pages.add
+      [ "annexe.txt", "zone.txt" ].each { |name| doc.files.add(StringIO.new(name), name: name) }
+
+      result = attachments(described_class.embed(doc.write_to_string, xml_string))
+
+      expect(result).to eq("annexe.txt" => "annexe.txt", "factur-x.xml" => xml_string, "zone.txt" => "zone.txt")
+      # A name tree is sorted: readers look names up by binary search.
+      expect(result.keys).to eq(result.keys.sort)
+    end
+
     it "embeds an XSD-valid CII invoice carrying a rounding amount (BT-114)" do
       invoice = Fixtures.invoice.with(
         lines:           [ Einvoicing::LineItem.new(description: "Texto", quantity: 1,
