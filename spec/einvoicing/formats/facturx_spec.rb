@@ -206,6 +206,84 @@ RSpec.describe Einvoicing::Formats::FacturX do
       expect(info_of(result)[:CreationDate]).to be_nil
     end
 
+    # HexaPDF does not escape "&" in the XMP it writes.
+    it "keeps the title, author and date of an XMP with a bare ampersand" do
+      pdf = hexapdf_pdf(version: "2.0") do |doc|
+        doc.metadata.title("Dupont & Fils <2026>")
+        doc.metadata.author("Martin & Cie")
+        doc.metadata.creation_date(created_at)
+        doc.metadata.write_info_dict(false)
+      end
+      info = info_of(described_class.embed(pdf, xml_string))
+
+      expect(info[:Title]).to eq("Dupont & Fils <2026>")
+      expect(info[:Author]).to eq("Martin & Cie")
+      expect(info[:CreationDate]).to eq(created_at)
+    end
+
+    def pdf_with_xmp(properties, prolog: "")
+      hexapdf_pdf do |doc|
+        doc.catalog[:Metadata] = doc.add({ Type: :Metadata, Subtype: :XML }, stream: <<~XMP)
+          #{prolog}<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/">
+          #{properties}
+          </rdf:Description></rdf:RDF></x:xmpmeta>
+        XMP
+      end
+    end
+
+    it "still embeds, and keeps the title, when the XMP creation date is oversized" do
+      pdf = pdf_with_xmp("<dc:title>Facture</dc:title><xmp:CreateDate>#{"2" * 200}</xmp:CreateDate>")
+      result = described_class.embed(pdf, xml_string)
+
+      expect_facturx_identification(result)
+      expect(info_of(result)[:Title]).to eq("Facture")
+      expect(info_of(result)[:CreationDate]).to be_nil
+    end
+
+    it "still embeds when the XMP it replaces declares nested entities" do
+      entities = ("b".."h").map { |name| %(<!ENTITY #{name} "#{"&#{(name.ord - 1).chr};" * 10}">) }.join
+      pdf = pdf_with_xmp("<dc:title>&h;</dc:title>", prolog: %(<!DOCTYPE x [<!ENTITY a "aaaaaaaaaa">#{entities}]>))
+
+      expect_facturx_identification(described_class.embed(pdf, xml_string))
+    end
+
+    it "still embeds when the XMP it replaces is nested too deep" do
+      pdf = pdf_with_xmp("#{"<a>" * 20_000}#{"</a>" * 20_000}")
+
+      expect_facturx_identification(described_class.embed(pdf, xml_string))
+    end
+
+    it "does not turn an empty XMP title into a blank one" do
+      pdf = pdf_with_xmp("<dc:title>\n <rdf:Alt>\n </rdf:Alt>\n</dc:title>")
+
+      expect(info_of(described_class.embed(pdf, xml_string))[:Title]).to be_nil
+    end
+
+    it "still embeds when the XMP stream it replaces cannot be decoded" do
+      pdf = pdf_with_xmp("").sub("/Subtype/XML", "/Subtype/XML/Filter/FooDecode")
+
+      expect_facturx_identification(described_class.embed(pdf, xml_string))
+    end
+
+    # The information dictionary stores a full timestamp: a partial date would
+    # have to be completed with values the source never stated.
+    [ "2026", "2026-01", "2026-01-15", "2026-01-15T10:30", "20:26", "2026-13-45T00:00:00Z" ].each do |date|
+      it "ignores the incomplete or invalid XMP creation date #{date}" do
+        result = described_class.embed(pdf_with_xmp("<xmp:CreateDate>#{date}</xmp:CreateDate>"), xml_string)
+
+        expect(info_of(result)[:CreationDate]).to be_nil
+      end
+    end
+
+    [ "2026-01-15T10:30+01:00", "2026-01-15T09:30:00Z", "2026-01-15T10:30:00.000+01:00" ].each do |date|
+      it "keeps the complete XMP creation date #{date}" do
+        result = described_class.embed(pdf_with_xmp("<xmp:CreateDate>#{date}</xmp:CreateDate>"), xml_string)
+
+        expect(info_of(result)[:CreationDate]).to eq(created_at)
+      end
+    end
+
     it "still embeds when the XMP it replaces is not well-formed" do
       pdf = hexapdf_pdf do |doc|
         doc.catalog[:Metadata] = doc.add({ Type: :Metadata, Subtype: :XML }, stream: "<x>Dupont & Fils</y>")

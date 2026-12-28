@@ -41,6 +41,13 @@ module Einvoicing
         "xmp" => "http://ns.adobe.com/xap/1.0/"
       }.freeze
 
+      # XMP also allows a date without a day, a time or an offset. The
+      # information dictionary would complete it with values nobody stated.
+      COMPLETE_XMP_DATE = /\A\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,9})?)?(Z|[+-]\d\d:\d\d)\z/
+
+      # An ampersand that does not start an entity or character reference.
+      BARE_AMPERSAND = /&(?!(?:#\d+|#x\h+|[A-Za-z_][\w.-]*);)/
+
       # Embed CII XML into a PDF binary and return the Factur-X PDF binary.
       #
       # @param pdf_data [String] binary PDF content
@@ -120,17 +127,30 @@ module Einvoicing
       # own entries win.
       private_class_method def self.copy_xmp_to_info(doc)
         info = doc.trailer.info
-        meta = doc.catalog[:Metadata]
-        return unless meta && info.is_a?(HexaPDF::Dictionary)
+        return unless info.is_a?(HexaPDF::Dictionary)
 
+        source_properties(doc.catalog[:Metadata]).each { |key, value| info[key] ||= value }
+      end
+
+      # The source XMP is arbitrary input that is about to be replaced: whatever
+      # is wrong with it (undecodable stream, malformed XML, entity expansion,
+      # endless nesting) must not prevent the invoice from being produced.
+      private_class_method def self.source_properties(metadata)
+        return {} unless metadata
+
+        xmp = parse_xmp(metadata)
+        INFO_PROPERTIES.transform_values { |name| xmp_value(xmp, name) }.reject { |_, value| value.to_s.strip.empty? }
+      rescue StandardError, SystemStackError
+        {}
+      end
+
+      private_class_method def self.parse_xmp(metadata)
         require "rexml/document"
-        xmp = REXML::Document.new(meta.stream.dup.force_encoding("UTF-8"))
-        INFO_PROPERTIES.each do |key, name|
-          value = xmp_value(xmp, name)
-          info[key] ||= value if value
-        end
+        data = metadata.stream.dup.force_encoding("UTF-8")
+        REXML::Document.new(data)
       rescue REXML::ParseException
-        # Unreadable XMP holds nothing to keep.
+        # HexaPDF writes "Dupont & Fils" without escaping the ampersand.
+        REXML::Document.new(data.gsub(BARE_AMPERSAND, "&amp;"))
       end
 
       private_class_method def self.xmp_value(xmp, name)
@@ -138,26 +158,21 @@ module Einvoicing
         items   = REXML::XPath.match(element, ".//rdf:li", XMP_NAMESPACES).filter_map(&:text)
 
         case name
-        when "xmp:CreateDate" then DateTime.iso8601(element.text.to_s).to_time
+        when "xmp:CreateDate" then xmp_time(element.text.to_s.strip)
         when "dc:creator"     then items.join(", ") if items.any?
         else items.first || element.text
         end
-      rescue Date::Error
+      end
+
+      private_class_method def self.xmp_time(text)
+        DateTime.iso8601(text).to_time if text.match?(COMPLETE_XMP_DATE)
+      rescue ArgumentError # Out of range; Date::Error is one.
         nil
       end
 
       private_class_method def self.update_xmp(doc, profile)
-        raw_xmp = build_xmp(profile)
-
-        # HexaPDF stores XMP in the document's metadata stream.
-        meta = doc.catalog[:Metadata]
-        if meta
-          meta.stream = raw_xmp
-        else
-          meta = doc.add({ Type: :Metadata, Subtype: :XML })
-          meta.stream = raw_xmp
-          doc.catalog[:Metadata] = meta
-        end
+        # A new stream rather than the source's: that one would bring its filters.
+        doc.catalog[:Metadata] = doc.add({ Type: :Metadata, Subtype: :XML }, stream: build_xmp(profile))
       end
 
       # rubocop:disable Metrics/MethodLength
