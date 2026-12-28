@@ -2,9 +2,12 @@
 
 require "spec_helper"
 require "hexapdf"
+require "prawn"
+require_relative "../../support/facturx_metadata"
 require_relative "../../support/schema_validation"
 
 RSpec.describe Einvoicing::Formats::FacturX do
+  include FacturXMetadata
   include SchemaValidation
 
   # Generate a minimal valid PDF using HexaPDF directly.
@@ -72,6 +75,115 @@ RSpec.describe Einvoicing::Formats::FacturX do
       # XMP metadata is stored uncompressed per PDF/A-3 spec
       expect(result).to include("pdfaid:part")
       expect(result).to include("<pdfaid:part>3</pdfaid:part>")
+    end
+  end
+
+  # Read back from the written file: HexaPDF rewrites metadata while writing, so
+  # what update_xmp set on the document proves nothing about the output.
+  describe "metadata of the written PDF" do
+    let(:created_at) { Time.utc(2026, 1, 15, 9, 30, 0) }
+
+    def hexapdf_pdf(version: nil)
+      doc = HexaPDF::Document.new
+      doc.pages.add
+      doc.version = version if version
+      yield doc if block_given?
+      doc.write_to_string
+    end
+
+    def with_document_properties(doc)
+      doc.metadata.title("Facture <2026-001>")
+      doc.metadata.author([ "Acme SAS", "Client SA" ])
+      doc.metadata.subject("Travaux")
+      doc.metadata.keywords("facture, travaux")
+      doc.metadata.creator("Acme ERP")
+      doc.metadata.creation_date(created_at)
+    end
+
+    def info_of(pdf)
+      HexaPDF::Document.new(io: StringIO.new(pdf)).trailer.info
+    end
+
+    def expect_document_properties(pdf)
+      info = info_of(pdf)
+      expect(info[:Title]).to eq("Facture <2026-001>")
+      expect(info[:Author]).to eq("Acme SAS, Client SA")
+      expect(info[:Subject]).to eq("Travaux")
+      expect(info[:Keywords]).to eq("facture, travaux")
+      expect(info[:Creator]).to eq("Acme ERP")
+      expect(info[:CreationDate]).to eq(created_at)
+      expect(info[:ModDate]).to be_within(60).of(Time.now)
+    end
+
+    it "identifies a PDF made by HexaPDF as PDF/A-3b and Factur-X" do
+      expect_facturx_identification(described_class.embed(hexapdf_pdf, xml_string))
+    end
+
+    it "identifies a PDF made by Prawn as PDF/A-3b and Factur-X" do
+      pdf = Prawn::Document.new(info: { Title: "Facture", CreationDate: created_at }) { text "Facture" }.render
+      result = described_class.embed(pdf, xml_string)
+
+      expect_facturx_identification(result)
+      expect(info_of(result)[:Title]).to eq("Facture")
+      expect(info_of(result)[:CreationDate]).to eq(created_at)
+    end
+
+    it "writes the requested profile as the conformance level" do
+      expect_facturx_identification(described_class.embed(hexapdf_pdf, xml_string, profile: "BASIC"), level: "BASIC")
+    end
+
+    it "identifies a PDF whose catalog declares version 2.0" do
+      pdf = hexapdf_pdf { |doc| doc.catalog[:Version] = :"2.0" }
+
+      expect_facturx_identification(described_class.embed(pdf, xml_string))
+    end
+
+    it "keeps the title, author and dates of a PDF 1.x" do
+      result = described_class.embed(hexapdf_pdf { |doc| with_document_properties(doc) }, xml_string)
+
+      expect_facturx_identification(result)
+      expect_document_properties(result)
+    end
+
+    # From HexaPDF 1.13 a PDF 2.0 has no information dictionary: its title and
+    # dates live only in the XMP packet that update_xmp replaces.
+    it "keeps the title, author and dates of a PDF 2.0 that has them only in its XMP" do
+      pdf = hexapdf_pdf(version: "2.0") do |doc|
+        with_document_properties(doc)
+        doc.metadata.write_info_dict(false)
+      end
+      expect(info_of(pdf)[:Title]).to be_nil
+
+      result = described_class.embed(pdf, xml_string)
+
+      expect_facturx_identification(result)
+      expect_document_properties(result)
+    end
+
+    it "prefers the information dictionary to the XMP it replaces" do
+      pdf = hexapdf_pdf do |doc|
+        doc.trailer.info[:Title] = "From info"
+        doc.catalog[:Metadata] = doc.add({ Type: :Metadata, Subtype: :XML }, stream: <<~XMP)
+          <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/">
+          <dc:title><rdf:Alt><rdf:li xml:lang="x-default">From XMP</rdf:li></rdf:Alt></dc:title>
+          <xmp:CreateDate>not a date</xmp:CreateDate>
+          </rdf:Description></rdf:RDF></x:xmpmeta>
+        XMP
+      end
+      result = described_class.embed(pdf, xml_string)
+
+      expect_facturx_identification(result)
+      expect(info_of(result)[:Title]).to eq("From info")
+      expect(info_of(result)[:CreationDate]).to be_nil
+    end
+
+    it "still embeds when the XMP it replaces is not well-formed" do
+      pdf = hexapdf_pdf do |doc|
+        doc.catalog[:Metadata] = doc.add({ Type: :Metadata, Subtype: :XML }, stream: "<x>Dupont & Fils</y>")
+      end
+
+      expect_facturx_identification(described_class.embed(pdf, xml_string))
     end
   end
 end

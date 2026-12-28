@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - UBL credit notes had a `CreditNote` root but `Invoice` content, which the UBL 2.1 schema and Peppol BIS refuse. They now write `cbc:CreditNoteTypeCode`, `cac:CreditNoteLine` with `cbc:CreditedQuantity`, and `cac:BillingReference` before the parties. A `CreditNote` has no `cbc:DueDate`: the due date (BT-9) is written as `cac:PaymentMeans/cbc:PaymentDueDate`, with the payment means code `1` (instrument not defined) when the document has none, so `cac:PaymentMeans` now appears on such a credit note. Invoices are unchanged byte for byte
 - The VAT breakdown grouped on the Ruby object given as `vat_rate`, so equal rates of different types (a `Float` `0.20` allowance on a `BigDecimal("0.20")` line) made two breakdowns for one rate, which EN 16931 BR-S-08 refuses. Rates are now grouped on their decimal value
+- With hexapdf 1.13, `FacturX.embed` and `to_facturx` returned a PDF without its PDF/A-3b and Factur-X identification (`pdfaid:*`, `fx:*`), and raised no error: the XML was still attached, but a validator no longer saw a Factur-X invoice. hexapdf 1.13 regenerates the XMP metadata of every PDF 2.0, and it raises the document to 2.0 while writing. The document is now set to PDF 1.7, as PDF/A-3 requires, before that step. Works with hexapdf 1.12 and 1.13. PDFs produced with 1.13 have to be generated again
+- The title, author, subject, keywords, creator and creation date of a source PDF that stated them only in its XMP metadata were lost. They are now copied to the information dictionary, whose own entries win
+- A source PDF whose catalog declares version 2.0 kept that version, which PDF/A-3 does not allow
 
 ## [0.12.0] - 2026-12-26
 

@@ -22,6 +22,24 @@ module Einvoicing
       FX_PREFIX        = "fx"
       MIME_TYPE        = "text/xml"
       DATA_DIR         = File.expand_path("../data", __dir__)
+      PDF_VERSION      = "1.7"
+
+      # XMP properties that have an entry in the PDF information dictionary.
+      INFO_PROPERTIES = {
+        Title:        "dc:title",
+        Author:       "dc:creator",
+        Subject:      "dc:description",
+        Keywords:     "pdf:Keywords",
+        Creator:      "xmp:CreatorTool",
+        CreationDate: "xmp:CreateDate"
+      }.freeze
+
+      XMP_NAMESPACES = {
+        "rdf" => "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+        "dc"  => "http://purl.org/dc/elements/1.1/",
+        "pdf" => "http://ns.adobe.com/pdf/1.3/",
+        "xmp" => "http://ns.adobe.com/xap/1.0/"
+      }.freeze
 
       # Embed CII XML into a PDF binary and return the Factur-X PDF binary.
       #
@@ -72,18 +90,60 @@ module Einvoicing
         add_output_intent(doc)
 
         # 5. Update XMP metadata.
+        copy_xmp_to_info(doc)
         update_xmp(doc, profile)
 
         # 6. Write back to binary string.
+        force_pdf_version(doc)
         out = StringIO.new("".b)
         doc.write(out)
-        result = out.string
+        out.string
+      end
 
-        # PDF/A-3 requires %PDF-1.x header (PDF 2.0 is not permitted).
-        # HexaPDF preserves the source version in the written header, so
-        # patch it here if the source was PDF 2.0.
-        result.sub!(/\A%PDF-2\.\d/, "%PDF-1.7")
-        result
+      # PDF/A-3 is built on PDF 1.7, but validation during HexaPDF's write raises
+      # the version to 2.0, because /AF and /AFRelationship are PDF 2.0 keys. And
+      # from 1.13 on, HexaPDF regenerates the XMP of any PDF 2.0, which would
+      # erase the PDF/A and Factur-X identification written by update_xmp.
+      #
+      # :before_write runs after validation and is documented for this purpose.
+      # Listeners run in registration order and HexaPDF adds its own when
+      # doc.metadata is first used: do not call doc.metadata before this.
+      private_class_method def self.force_pdf_version(doc)
+        doc.register_listener(:before_write) do
+          doc.catalog.delete(:Version)
+          doc.version = PDF_VERSION
+        end
+      end
+
+      # A PDF 2.0 may state its title, author and dates only in the XMP packet
+      # that update_xmp replaces. Keep them in the information dictionary, whose
+      # own entries win.
+      private_class_method def self.copy_xmp_to_info(doc)
+        info = doc.trailer.info
+        meta = doc.catalog[:Metadata]
+        return unless meta && info.is_a?(HexaPDF::Dictionary)
+
+        require "rexml/document"
+        xmp = REXML::Document.new(meta.stream.dup.force_encoding("UTF-8"))
+        INFO_PROPERTIES.each do |key, name|
+          value = xmp_value(xmp, name)
+          info[key] ||= value if value
+        end
+      rescue REXML::ParseException
+        # Unreadable XMP holds nothing to keep.
+      end
+
+      private_class_method def self.xmp_value(xmp, name)
+        element = REXML::XPath.first(xmp, "//#{name}", XMP_NAMESPACES) or return
+        items   = REXML::XPath.match(element, ".//rdf:li", XMP_NAMESPACES).filter_map(&:text)
+
+        case name
+        when "xmp:CreateDate" then DateTime.iso8601(element.text.to_s).to_time
+        when "dc:creator"     then items.join(", ") if items.any?
+        else items.first || element.text
+        end
+      rescue Date::Error
+        nil
       end
 
       private_class_method def self.update_xmp(doc, profile)
