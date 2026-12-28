@@ -7,5 +7,9 @@ module Einvoicing
 
     # Raised when an external validator (e.g. Saxon) fails unexpectedly.
     ValidationError = Class.new(StandardError)
+
+    # Raised when a PDF written by Formats::FacturX does not declare PDF/A-3b
+    # and its Factur-X profile, so a recipient would not recognise the invoice.
+    FacturXIdentificationMissing = Class.new(StandardError)
   end
 end

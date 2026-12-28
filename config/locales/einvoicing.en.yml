@@ -43,6 +43,7 @@ en:
       unknown_format: "Unknown format: %{fmt}. Use :cii or :ubl"
       unknown_market: "Unknown market: %{market}. Use :fr"
       invalid_pdf: "pdf_data does not appear to be a valid PDF (missing %PDF- magic bytes)"
+      facturx_identification_missing: "the written PDF does not declare PDF/A-3b and Factur-X in its XMP metadata: it is not a valid Factur-X invoice"
     tax:
       invalid_rate: "rate must be >= 0, got %{rate}"
       unknown_category: "unknown VAT category %{category}"

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require_relative "../../support/facturx_metadata"
 
 # Plain Ruby class (no ActiveRecord) that includes the concern for testing.
 class FakeInvoice
@@ -30,7 +31,18 @@ class FakeInvoice
 end
 
 RSpec.describe Einvoicing::Invoiceable do
+  include FacturXMetadata
+
   let(:fake_invoice) { FakeInvoice.new }
+
+  describe "#to_facturx" do
+    it "returns a PDF identified as PDF/A-3b and Factur-X" do
+      doc = HexaPDF::Document.new
+      doc.pages.add
+
+      expect_facturx_identification(fake_invoice.to_facturx(doc.write_to_string))
+    end
+  end
 
   describe "#einvoicing_valid?" do
     it "returns true for valid invoice data" do
