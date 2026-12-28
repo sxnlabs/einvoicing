@@ -65,6 +65,8 @@ module Einvoicing
 
         require "hexapdf"
 
+        profile = profile.to_s
+
         io  = StringIO.new(pdf_data.dup.force_encoding("BINARY"))
         doc = HexaPDF::Document.new(io: io)
 

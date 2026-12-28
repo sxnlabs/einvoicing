@@ -233,6 +233,10 @@ RSpec.describe Einvoicing::Formats::FacturX do
       expect_facturx_identification(described_class.embed(hexapdf_pdf, xml_string, profile: "BASIC"), level: "BASIC")
     end
 
+    it "accepts the profile as a symbol" do
+      expect_facturx_identification(described_class.embed(hexapdf_pdf, xml_string, profile: :BASIC), level: "BASIC")
+    end
+
     it "identifies a PDF whose catalog declares version 2.0" do
       pdf = hexapdf_pdf { |doc| doc.catalog[:Version] = :"2.0" }
 
