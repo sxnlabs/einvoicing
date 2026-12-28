@@ -125,7 +125,7 @@ RSpec.describe Einvoicing::Validators::Peppol do
       credit_note = peppol_invoice.with(
         document_type: :credit_note, due_date: Date.new(2024, 2, 15),
         original_invoice_number: "FAC-2024-0042", original_invoice_date: Date.new(2024, 1, 2),
-        allowances: [ Einvoicing::AllowanceCharge.new(amount: "100.00", vat_rate: 0.20, reason: "Remise") ]
+        allowances: [ Einvoicing::AllowanceCharge.new(amount: "100.00", vat_rate: BigDecimal("0.20"), reason: "Remise") ]
       )
 
       [ credit_note, credit_note.with(payment_means_code: 30, iban: "FR7630006000011234567890189") ].each do |doc|
