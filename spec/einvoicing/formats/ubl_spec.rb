@@ -327,6 +327,12 @@ RSpec.describe Einvoicing::Formats::UBL do
       )
     end
 
+    let(:document) do
+      require "nokogiri"
+      Nokogiri::XML(xml)
+    end
+    let(:namespaces) { { "cac" => described_class::CAC_NS, "cbc" => described_class::CBC_NS } }
+
     it "uses CreditNote as root element" do
       expect(xml).to include("<CreditNote")
       expect(xml).not_to include("<Invoice")
@@ -336,8 +342,60 @@ RSpec.describe Einvoicing::Formats::UBL do
       expect(xml).to include("urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2")
     end
 
-    it "uses InvoiceTypeCode 381" do
-      expect(xml).to include("<cbc:InvoiceTypeCode>381</cbc:InvoiceTypeCode>")
+
+    def root_children
+      document.root.element_children.map(&:name)
+    end
+
+    it "uses CreditNoteTypeCode 381, not InvoiceTypeCode" do
+      expect(xml).to include("<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>")
+      expect(xml).not_to include("InvoiceTypeCode")
+    end
+
+    it "writes CreditNoteLine with CreditedQuantity" do
+      line = document.at_xpath("/*/cac:CreditNoteLine", namespaces)
+
+      expect(line.at_xpath("./cbc:CreditedQuantity", namespaces).text).to eq("5")
+      expect(line.at_xpath("./cbc:CreditedQuantity/@unitCode").value).to eq("C62")
+      expect(xml).not_to include("InvoiceLine")
+      expect(xml).not_to include("InvoicedQuantity")
+    end
+
+    # UBL 2.1 CreditNote sequence: BillingReference comes before the parties
+    it "places BillingReference before the supplier party" do
+      expect(root_children.index("BillingReference"))
+        .to be < root_children.index("AccountingSupplierParty")
+    end
+
+    # The CreditNote document has no cbc:DueDate: EN 16931 binds BT-9 to
+    # cac:PaymentMeans/cbc:PaymentDueDate there
+    context "with a due date and payment means" do
+      let(:invoice) do
+        Fixtures.invoice.with(document_type: :credit_note, payment_means_code: 30,
+                              iban: "FR7630006000011234567890189")
+      end
+
+      it "states the due date in PaymentMeans" do
+        expect(root_children).not_to include("DueDate")
+        means = document.at_xpath("/*/cac:PaymentMeans", namespaces)
+        expect(means.element_children.map(&:name))
+          .to eq(%w[PaymentMeansCode PaymentDueDate PayeeFinancialAccount])
+        expect(means.at_xpath("./cbc:PaymentDueDate", namespaces).text).to eq("2024-02-15")
+      end
+    end
+
+    context "with a due date and no payment means" do
+      let(:invoice) { Fixtures.invoice.with(document_type: :credit_note) }
+
+      it "keeps the due date under the undefined payment means code 1" do
+        means = document.at_xpath("/*/cac:PaymentMeans", namespaces)
+        expect(means.at_xpath("./cbc:PaymentMeansCode", namespaces).text).to eq("1")
+        expect(means.at_xpath("./cbc:PaymentDueDate", namespaces).text).to eq("2024-02-15")
+      end
+    end
+
+    it "writes no PaymentMeans without a due date or payment means" do
+      expect(root_children).not_to include("PaymentMeans", "DueDate")
     end
 
     it "includes BillingReference to original invoice" do
