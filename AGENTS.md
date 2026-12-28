@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## About This Project
 
-`einvoicing` is a Ruby gem (v0.12.0) for generating and validating EN 16931-compliant electronic invoices for European markets (primary focus: French B2B mandate, September 2026). It generates Factur-X (PDF/A-3b with embedded CII XML), UBL 2.1, and CII D16B formats.
+`einvoicing` is a Ruby gem (v0.13.0) for generating and validating EN 16931-compliant electronic invoices for European markets (primary focus: French B2B mandate, September 2026). It generates Factur-X (PDF/A-3b with embedded CII XML), UBL 2.1, and CII D16B formats.
 
 ## Commands
 
