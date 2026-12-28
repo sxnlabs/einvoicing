@@ -53,32 +53,105 @@ RSpec.describe Einvoicing::Formats::FacturX do
       expect(content.force_encoding("UTF-8")).to include("<Invoice>")
     end
 
-    def attachments(pdf)
-      names = HexaPDF::Document.new(io: StringIO.new(pdf)).catalog.names[:EmbeddedFiles]
-      names.each_entry.to_h { |name, filespec| [ name, filespec[:EF][:F].stream ] }
-    end
-
     it "replaces the invoice of a PDF that already is a Factur-X" do
       first  = described_class.embed(minimal_pdf, "<old/>")
       result = described_class.embed(first, "<new/>")
       doc    = HexaPDF::Document.new(io: StringIO.new(result))
 
       expect(doc.catalog.names[:EmbeddedFiles].each_entry.count).to eq(1)
-      expect(attachments(result)).to eq("factur-x.xml" => "<new/>")
       expect(doc.catalog[:AF].map { |filespec| filespec[:EF][:F].stream }).to eq([ "<new/>" ])
       expect(doc.each.count { |object| object.type == :EmbeddedFile }).to eq(1)
     end
 
-    it "keeps the other attachments of the source PDF" do
-      doc = HexaPDF::Document.new
-      doc.pages.add
-      [ "annexe.txt", "zone.txt" ].each { |name| doc.files.add(StringIO.new(name), name: name) }
+    describe "with attachments in the source PDF" do
+      def filespec(doc, name, content = name, **entries)
+        stream = doc.add({ Type: :EmbeddedFile }, stream: content)
+        doc.add({ Type: :Filespec, F: name, UF: name, EF: { F: stream }, **entries })
+      end
 
-      result = attachments(described_class.embed(doc.write_to_string, xml_string))
+      # Yields the document to build the EmbeddedFiles root node: published
+      # versions of this gem and other producers write trees HexaPDF would not.
+      def pdf_with_tree
+        doc = HexaPDF::Document.new
+        doc.pages.add
+        doc.catalog[:Names] = doc.add({ EmbeddedFiles: doc.add(yield(doc)) })
+        doc.write_to_string
+      end
 
-      expect(result).to eq("annexe.txt" => "annexe.txt", "factur-x.xml" => xml_string, "zone.txt" => "zone.txt")
-      # A name tree is sorted: readers look names up by binary search.
-      expect(result.keys).to eq(result.keys.sort)
+      def pdf_with_attachments(*names)
+        pdf_with_tree { |doc| { Names: names.flat_map { |name| [ name, filespec(doc, name) ] } } }
+      end
+
+      def entries(pdf)
+        tree = HexaPDF::Document.new(io: StringIO.new(pdf)).catalog.names[:EmbeddedFiles]
+        tree.each_entry.map { |name, spec| [ name, spec[:EF][:F].stream ] }
+      end
+
+      it "sorts the attachments, which readers look up by binary search" do
+        result = described_class.embed(pdf_with_attachments("zone.txt", "annexe.txt"), "<new/>")
+
+        expect(entries(result))
+          .to eq([ [ "annexe.txt", "annexe.txt" ], [ "factur-x.xml", "<new/>" ], [ "zone.txt", "zone.txt" ] ])
+      end
+
+      it "replaces every earlier invoice of an unsorted tree" do
+        pdf = pdf_with_attachments("zone.txt", "zz.txt", "factur-x.xml", "factur-x.xml")
+
+        expect(entries(described_class.embed(pdf, "<new/>")))
+          .to eq([ [ "factur-x.xml", "<new/>" ], [ "zone.txt", "zone.txt" ], [ "zz.txt", "zz.txt" ] ])
+      end
+
+      it "replaces an earlier invoice registered under another key" do
+        pdf = pdf_with_tree { |doc| { Names: [ "invoice", filespec(doc, "factur-x.xml") ] } }
+
+        expect(entries(described_class.embed(pdf, "<new/>"))).to eq([ [ "factur-x.xml", "<new/>" ] ])
+      end
+
+      it "keeps every attachment of a large unsorted tree" do
+        names = Array.new(200) { |i| format("f%03d", i) }
+        result = described_class.embed(pdf_with_attachments(*names.reverse), "<new/>")
+
+        expect(entries(result).map(&:first)).to eq((names + [ "factur-x.xml" ]).sort)
+      end
+
+      it "keeps both attachments that share a name" do
+        pdf = pdf_with_tree do |doc|
+          { Names: [ "a.txt", filespec(doc, "a.txt", "one"), "a.txt", filespec(doc, "a.txt", "two") ] }
+        end
+
+        expect(entries(described_class.embed(pdf, "<new/>")))
+          .to eq([ [ "a.txt", "one" ], [ "a.txt", "two" ], [ "factur-x.xml", "<new/>" ] ])
+      end
+
+      it "keeps UTF-16 names, sorted on their bytes" do
+        utf16 = "\uFEFFé".encode("UTF-16BE").b
+        pdf = pdf_with_tree { |doc| { Names: [ utf16, filespec(doc, "é"), "zone.txt", filespec(doc, "zone.txt") ] } }
+
+        expect(entries(described_class.embed(pdf, "<new/>")).map { |name, _| name.b })
+          .to eq([ "factur-x.xml", "zone.txt", utf16 ])
+      end
+
+      it "keeps the attachments of nested nodes, and of a node with both names and kids" do
+        pdf = pdf_with_tree do |doc|
+          leaf   = doc.add({ Names: [ "m", filespec(doc, "m"), "old", filespec(doc, "factur-x.xml") ] })
+          middle = doc.add({ Kids: [ leaf ], Limits: [ "m", "old" ] })
+          { Kids: [ middle ], Names: [ "z", filespec(doc, "z") ] }
+        end
+
+        expect(entries(described_class.embed(pdf, "<new/>")).map(&:first)).to eq([ "factur-x.xml", "m", "z" ])
+      end
+
+      it "replaces the earlier invoices in /AF and keeps the other associated files" do
+        pdf = pdf_with_tree do |doc|
+          annexe = filespec(doc, "annexe.txt", AFRelationship: :Supplement)
+          doc.catalog[:AF] = [ filespec(doc, "factur-x.xml"), annexe, filespec(doc, "factur-x.xml") ]
+          { Names: [ "annexe.txt", annexe ] }
+        end
+        result = HexaPDF::Document.new(io: StringIO.new(described_class.embed(pdf, "<new/>")))
+
+        expect(result.catalog[:AF].map { |spec| [ spec[:AFRelationship], spec[:EF][:F].stream ] })
+          .to eq([ [ :Data, "<new/>" ], [ :Supplement, "annexe.txt" ] ])
+      end
     end
 
     it "embeds an XSD-valid CII invoice carrying a rounding amount (BT-114)" do

@@ -89,13 +89,12 @@ module Einvoicing
         })
 
         # 2. Register in the EmbeddedFiles name tree.
-        #    The tree must stay sorted, and an invoice embedded earlier is replaced.
-        names = doc.catalog.names
-        names[:EmbeddedFiles] ||= doc.add({}, type: HexaPDF::NameTreeNode)
-        names[:EmbeddedFiles].add_entry(FILENAME, filespec)
+        register_attachment(doc, filespec)
 
         # 3. Set AF array on the catalog.
-        doc.catalog[:AF] = [ filespec ]
+        associated = doc.catalog[:AF]
+        associated = associated.is_a?(HexaPDF::PDFArray) ? associated.to_a : []
+        doc.catalog[:AF] = [ filespec, *associated.reject { |other| invoice_file?(doc, other) } ]
 
         # 4. Add OutputIntent (required for PDF/A-3 conformance).
         add_output_intent(doc)
@@ -110,6 +109,38 @@ module Einvoicing
         doc.write(out)
         verify_identification!(out.string, profile)
         out.string
+      end
+
+      # Rebuilds the EmbeddedFiles name tree instead of inserting into it. The
+      # source tree may be unsorted or already hold several invoices, as earlier
+      # versions of this gem wrote it, and HexaPDF's binary search then misses
+      # the entry to replace.
+      #
+      # Every other attachment is kept under its own key. Two attachments that
+      # share a key both stay, in their original order.
+      private_class_method def self.register_attachment(doc, filespec)
+        names = doc.catalog.names
+        kept  = tree_entries(doc, names[:EmbeddedFiles]).reject do |key, other|
+          key == FILENAME || invoice_file?(doc, other)
+        end
+        # Names sort on their bytes; the index keeps equal keys in order.
+        sorted = [ *kept, [ FILENAME, filespec ] ].each_with_index.sort_by { |(key, _), index| [ key.b, index ] }
+
+        names[:EmbeddedFiles] = doc.add({ Names: sorted.flat_map(&:first) }, type: HexaPDF::NameTreeNode)
+      end
+
+      # HexaPDF's each_entry skips the kids of a node that also has names. Kids
+      # carry no type: only a node wrapped as one resolves the references it holds.
+      private_class_method def self.tree_entries(doc, node)
+        return [] unless node
+
+        node    = doc.wrap(node, type: HexaPDF::NameTreeNode)
+        entries = node[:Names].to_a.each_slice(2).select { |_, value| value }
+        entries + node[:Kids].to_a.flat_map { |kid| tree_entries(doc, kid) }
+      end
+
+      private_class_method def self.invoice_file?(doc, filespec)
+        filespec.is_a?(HexaPDF::Dictionary) && doc.wrap(filespec, type: :Filespec).path == FILENAME
       end
 
       # PDF/A-3 is built on PDF 1.7, but validation during HexaPDF's write raises
