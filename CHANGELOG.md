@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-28
+
 ### Added
 - `FacturX.embed` reads the PDF it wrote back and raises `Einvoicing::Errors::FacturXIdentificationMissing` when its XMP does not declare PDF/A-3 and the requested Factur-X profile, instead of returning an invoice no recipient would recognise
 
