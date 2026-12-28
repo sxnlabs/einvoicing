@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- UBL credit notes had a `CreditNote` root but `Invoice` content, which the UBL 2.1 schema and Peppol BIS refuse. They now write `cbc:CreditNoteTypeCode`, `cac:CreditNoteLine` with `cbc:CreditedQuantity`, and `cac:BillingReference` before the parties. A `CreditNote` has no `cbc:DueDate`: the due date (BT-9) is written as `cac:PaymentMeans/cbc:PaymentDueDate`, with the payment means code `1` (instrument not defined) when the document has none, so `cac:PaymentMeans` now appears on such a credit note. Invoices are unchanged byte for byte
+
 ## [0.12.0] - 2026-12-26
 
 ### Added

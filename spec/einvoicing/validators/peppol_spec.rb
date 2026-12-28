@@ -121,6 +121,20 @@ RSpec.describe Einvoicing::Validators::Peppol do
       expect(errors.map { |e| e[:field] }).to include("PEPPOL-EN16931-R002")
     end
 
+    it "accepts a credit note with a due date, allowances and its original invoice" do
+      credit_note = peppol_invoice.with(
+        document_type: :credit_note, due_date: Date.new(2024, 2, 15),
+        original_invoice_number: "FAC-2024-0042", original_invoice_date: Date.new(2024, 1, 2),
+        allowances: [ Einvoicing::AllowanceCharge.new(amount: "100.00", vat_rate: 0.20, reason: "Remise") ]
+      )
+
+      [ credit_note, credit_note.with(payment_means_code: 30, iban: "FR7630006000011234567890189") ].each do |doc|
+        errors = described_class.validate_ubl(Einvoicing::Formats::UBL.generate(doc))
+
+        expect(errors).to be_empty, "Expected 0 Peppol errors, got: #{errors.map { |e| e[:field] }.join(', ')}"
+      end
+    end
+
     it "returns errors for malformed XML" do
       errors = described_class.validate_ubl("<not-ubl/>")
       expect(errors).to be_an(Array)

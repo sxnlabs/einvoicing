@@ -184,7 +184,7 @@ Produces a `rsm:CrossIndustryInvoice` document with guideline ID `urn:cen.eu:en1
 ubl = Einvoicing::Formats::UBL.generate(invoice)
 ```
 
-Produces a UBL 2.1 `Invoice` document with Peppol BIS Billing 3.0 customization ID.
+Produces a UBL 2.1 `Invoice` document with Peppol BIS Billing 3.0 customization ID, or a `CreditNote` document (type code 381) for `document_type: :credit_note`.
 
 ## Chorus Pro / PPF (France)
 

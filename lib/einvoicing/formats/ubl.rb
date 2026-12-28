@@ -28,17 +28,17 @@ module Einvoicing
           "xmlns:cbc" => CBC_NS
         ) do
           header(b, invoice)
+          billing_reference(b, invoice)
           supplier_party(b, invoice.seller)
           customer_party(b, invoice.buyer)
-          billing_reference(b, invoice) if credit_note && invoice.original_invoice_number
-          payment_means(b, invoice) if invoice.payment_means_code
+          payment_means(b, invoice)
           payment_terms(b, invoice)
           invoice.allowances.each { |a| allowance_charge(b, a, invoice.currency, charge: false) }
           invoice.charges.each    { |c| allowance_charge(b, c, invoice.currency, charge: true) }
           tax_total(b, invoice)
           monetary_total(b, invoice)
           invoice.lines.each_with_index do |line, idx|
-            invoice_line(b, line, idx + 1, invoice.currency)
+            invoice_line(b, line, idx + 1, invoice.currency, credit_note: credit_note)
           end
         end
         b.to_xml
@@ -51,8 +51,12 @@ module Einvoicing
         b.text("cbc:ProfileID",       PROFILE_ID)
         b.text("cbc:ID",              invoice.invoice_number)
         b.text("cbc:IssueDate",       format_date(invoice.issue_date))
-        b.text("cbc:DueDate",         format_date(invoice.due_date)) if invoice.due_date
-        b.text("cbc:InvoiceTypeCode", invoice.document_type == :credit_note ? "381" : "380")
+        if invoice.document_type == :credit_note
+          b.text("cbc:CreditNoteTypeCode", "381")
+        else
+          b.text("cbc:DueDate",         format_date(invoice.due_date)) if invoice.due_date
+          b.text("cbc:InvoiceTypeCode", "380")
+        end
         # UBL has no element for the subject code (BT-21): the EN 16931 UBL
         # binding puts it at the head of the text, between hashes.
         invoice.document_notes.each do |note|
@@ -232,10 +236,11 @@ module Einvoicing
       end
       private_class_method :monetary_total
 
-      def self.invoice_line(b, line, index, currency)
-        b.tag("cac:InvoiceLine") do
+      def self.invoice_line(b, line, index, currency, credit_note:)
+        b.tag(credit_note ? "cac:CreditNoteLine" : "cac:InvoiceLine") do
           b.text("cbc:ID", index.to_s)
-          b.text("cbc:InvoicedQuantity", format_quantity(line.quantity), "unitCode" => line.unit)
+          b.text(credit_note ? "cbc:CreditedQuantity" : "cbc:InvoicedQuantity",
+                 format_quantity(line.quantity), "unitCode" => line.unit)
           b.text("cbc:LineExtensionAmount", format_amount(line.net_amount),
                  "currencyID" => currency)
           b.tag("cac:Item") do
@@ -255,7 +260,10 @@ module Einvoicing
       end
       private_class_method :invoice_line
 
+      # Credit notes only. The CreditNote sequence puts it before the parties.
       def self.billing_reference(b, invoice)
+        return unless invoice.document_type == :credit_note && invoice.original_invoice_number
+
         b.tag("cac:BillingReference") do
           b.tag("cac:InvoiceDocumentReference") do
             b.text("cbc:ID", invoice.original_invoice_number)
@@ -267,22 +275,34 @@ module Einvoicing
       end
       private_class_method :billing_reference
 
+      # A CreditNote has no cbc:DueDate: the due date (BT-9) is stated here.
+      # PaymentMeansCode is mandatory, so without one the UNCL4461 code 1
+      # (instrument not defined) carries the date.
       def self.payment_means(b, invoice)
+        due_date = invoice.due_date if invoice.document_type == :credit_note
+        return unless invoice.payment_means_code || due_date
+
         b.tag("cac:PaymentMeans") do
-          b.text("cbc:PaymentMeansCode", invoice.payment_means_code.to_s)
-          if invoice.iban
-            b.tag("cac:PayeeFinancialAccount") do
-              b.text("cbc:ID", invoice.iban)
-              if invoice.bic
-                b.tag("cac:FinancialInstitutionBranch") do
-                  b.text("cbc:ID", invoice.bic)
-                end
-              end
+          b.text("cbc:PaymentMeansCode", (invoice.payment_means_code || 1).to_s)
+          b.text("cbc:PaymentDueDate", format_date(due_date)) if due_date
+          payee_account(b, invoice)
+        end
+      end
+      private_class_method :payment_means
+
+      def self.payee_account(b, invoice)
+        return unless invoice.iban
+
+        b.tag("cac:PayeeFinancialAccount") do
+          b.text("cbc:ID", invoice.iban)
+          if invoice.bic
+            b.tag("cac:FinancialInstitutionBranch") do
+              b.text("cbc:ID", invoice.bic)
             end
           end
         end
       end
-      private_class_method :payment_means
+      private_class_method :payee_account
 
       def self.format_date(date)
         d = date.is_a?(Date) ? date : Date.parse(date.to_s)
