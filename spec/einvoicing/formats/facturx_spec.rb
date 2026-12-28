@@ -284,6 +284,23 @@ RSpec.describe Einvoicing::Formats::FacturX do
       end
     end
 
+    # Using doc.metadata before the version listener is registered puts HexaPDF's
+    # own listener first, and it erases the identification without an error.
+    it "raises rather than return a PDF that lost its identification" do
+      allow(HexaPDF::Document).to receive(:new).and_wrap_original do |original, **options|
+        original.call(**options).tap(&:metadata)
+      end
+
+      expect { described_class.embed(minimal_pdf, xml_string) }
+        .to raise_error(Einvoicing::Errors::FacturXIdentificationMissing, /PDF\/A-3b and Factur-X/)
+    end
+
+    it "checks the identification of an encrypted PDF" do
+      pdf = hexapdf_pdf { |doc| doc.encrypt(owner_password: "owner", user_password: "") }
+
+      expect_facturx_identification(described_class.embed(pdf, xml_string))
+    end
+
     it "still embeds when the XMP it replaces is not well-formed" do
       pdf = hexapdf_pdf do |doc|
         doc.catalog[:Metadata] = doc.add({ Type: :Metadata, Subtype: :XML }, stream: "<x>Dupont & Fils</y>")

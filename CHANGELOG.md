@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `FacturX.embed` reads the PDF it wrote back and raises `Einvoicing::Errors::FacturXIdentificationMissing` when its XMP does not declare PDF/A-3 and the requested Factur-X profile, instead of returning an invoice no recipient would recognise
+
 ### Fixed
 - UBL credit notes had a `CreditNote` root but `Invoice` content, which the UBL 2.1 schema and Peppol BIS refuse. They now write `cbc:CreditNoteTypeCode`, `cac:CreditNoteLine` with `cbc:CreditedQuantity`, and `cac:BillingReference` before the parties. A `CreditNote` has no `cbc:DueDate`: the due date (BT-9) is written as `cac:PaymentMeans/cbc:PaymentDueDate`, with the payment means code `1` (instrument not defined) when the document has none, so `cac:PaymentMeans` now appears on such a credit note. Invoices are unchanged byte for byte
 - The VAT breakdown grouped on the Ruby object given as `vat_rate`, so equal rates of different types (a `Float` `0.20` allowance on a `BigDecimal("0.20")` line) made two breakdowns for one rate, which EN 16931 BR-S-08 refuses. Rates are now grouped on their decimal value

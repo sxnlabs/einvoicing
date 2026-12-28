@@ -43,6 +43,7 @@ fr:
       unknown_format: "Format inconnu : %{fmt}. Utilisez :cii ou :ubl"
       unknown_market: "Marché inconnu : %{market}. Utilisez :fr"
       invalid_pdf: "pdf_data ne semble pas être un PDF valide (octets magiques %PDF- manquants)"
+      facturx_identification_missing: "le PDF écrit ne déclare pas PDF/A-3b et Factur-X dans ses métadonnées XMP : ce n'est pas une facture Factur-X valide"
     tax:
       invalid_rate: "le taux doit être >= 0, valeur reçue : %{rate}"
       unknown_category: "catégorie de TVA inconnue : %{category}"

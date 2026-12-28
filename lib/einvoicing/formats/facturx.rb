@@ -35,10 +35,12 @@ module Einvoicing
       }.freeze
 
       XMP_NAMESPACES = {
-        "rdf" => "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
-        "dc"  => "http://purl.org/dc/elements/1.1/",
-        "pdf" => "http://ns.adobe.com/pdf/1.3/",
-        "xmp" => "http://ns.adobe.com/xap/1.0/"
+        "rdf"     => "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+        "dc"      => "http://purl.org/dc/elements/1.1/",
+        "pdf"     => "http://ns.adobe.com/pdf/1.3/",
+        "xmp"     => "http://ns.adobe.com/xap/1.0/",
+        "pdfaid"  => "http://www.aiim.org/pdfa/ns/id/",
+        FX_PREFIX => FX_NAMESPACE
       }.freeze
 
       # XMP also allows a date without a day, a time or an offset. The
@@ -54,6 +56,8 @@ module Einvoicing
       # @param xml_string [String] CII XML string (UTF-8)
       # @param profile [String] Factur-X profile label (default: "EN 16931")
       # @return [String] binary Factur-X PDF/A-3 content
+      # @raise [Errors::FacturXIdentificationMissing] when the written PDF does
+      #   not declare PDF/A-3b and the Factur-X profile
       def self.embed(pdf_data, xml_string, profile: CONFORMANCE)
         unless pdf_data.to_s.b.start_with?("%PDF-")
           raise ArgumentError, Einvoicing::I18n.t("formats.invalid_pdf")
@@ -104,6 +108,7 @@ module Einvoicing
         force_pdf_version(doc)
         out = StringIO.new("".b)
         doc.write(out)
+        verify_identification!(out.string, profile)
         out.string
       end
 
@@ -120,6 +125,18 @@ module Einvoicing
           doc.catalog.delete(:Version)
           doc.version = PDF_VERSION
         end
+      end
+
+      # Reads the written PDF back. HexaPDF writes metadata of its own, so only
+      # the output proves that the identification survived; without it the file
+      # still opens and still carries the XML, and nobody notices.
+      private_class_method def self.verify_identification!(pdf, profile)
+        doc = HexaPDF::Document.new(io: StringIO.new(pdf))
+        xmp = parse_xmp(doc.catalog[:Metadata])
+        found = [ "pdfaid:part", "#{FX_PREFIX}:ConformanceLevel" ].map { |name| xmp_value(xmp, name) }
+        return if found == [ "3", profile ]
+
+        raise Errors::FacturXIdentificationMissing, Einvoicing::I18n.t("formats.facturx_identification_missing")
       end
 
       # A PDF 2.0 may state its title, author and dates only in the XMP packet
