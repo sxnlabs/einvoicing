@@ -23,9 +23,10 @@ env:
   DEBIAN_FRONTEND: noninteractive
 
 jobs:
-  # Le plancher declare par le gemspec et le Ruby courant. Les deux bords, pas
-  # la fenetre complete : c'est la que les incompatibilites se manifestent, et
-  # chaque job supplementaire se paie.
+  # Le plancher declare par le gemspec, 4.0 (qui porte le seuil de couverture et
+  # les autres jobs) et le Ruby courant. Pas la fenetre complete : les
+  # incompatibilites se manifestent aux bords, et chaque job supplementaire se
+  # paie.
   test:
     name: Tests (Ruby ${{ matrix.ruby }})
     runs-on: ubuntu-latest
@@ -33,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ["3.3", "4.0"]
+        ruby: ["3.3", "4.0", "4.1"]
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
@@ -97,7 +98,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ["3.3", "4.0"]
+        ruby: ["3.3", "4.0", "4.1"]
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
