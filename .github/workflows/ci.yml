@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
-    branches: [master]
+    branches: [main]
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ concurrency:
 env:
   # bundler-cache lance un `bundle install` non gele : sans ca il reecrit le
   # lock silencieusement, et les jobs valident un lock qui n'est pas celui du
-  # depot. Un lock perime peut alors vivre indefiniment sur master.
+  # depot. Un lock perime peut alors vivre indefiniment sur main.
   BUNDLE_FROZEN: "true"
   DEBIAN_FRONTEND: noninteractive
 

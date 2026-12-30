@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# The jobs of .github/workflows/ci.yml, run in sequence on the trunk gate.
+# The gate has already put the Ruby of .ruby-version (the workflow's "4.0" leg)
+# first on PATH and run a frozen `bundle install` with it.
+set -euo pipefail
+export CI=1 BUNDLE_FROZEN=true
+
+TOOLCACHE=/opt/hostedtoolcache/Ruby
+# The workflow's matrix: the gemspec's floor, 4.0 (the leg carrying the coverage
+# threshold and every other job) and the current Ruby.
+FLOOR=3.3.14 CURRENT=4.1.0
+MAIN=$(sed 's/^ruby-//' .ruby-version)
+MAIN_PATH=$PATH
+
+with_ruby() { # with_ruby VERSION CMD...: run CMD under the toolcache Ruby VERSION
+  local version=$1; shift
+  PATH="$TOOLCACHE/$version/arm64/bin:$MAIN_PATH" "$@"
+}
+
+step() { echo; echo "== $1"; shift; "$@"; }
+
+# The gate's runner checks out with umask 002, GitHub's with 022: the packaging
+# spec refuses a gem whose files the group can write, so drop that bit first.
+git ls-files -z | xargs -0 chmod go-w
+
+step "Workflow jobs have a timeout" python3 script/ci-timeout-guard.py
+for version in "$FLOOR" "$MAIN" "$CURRENT"; do
+  [ "$version" = "$MAIN" ] || step "Bundle (Ruby $version)" with_ruby "$version" bundle install
+  gate=0; [ "$version" = "$MAIN" ] && gate=1
+  step "Tests (Ruby $version)" with_ruby "$version" env COVERAGE_GATE=$gate bundle exec rspec
+done
+step "RuboCop" bundle exec rubocop
+step "Dependency vulnerabilities" bundle exec bundle-audit check --update
+step "Lock installable on the Ruby floor" bundle exec ruby script/check_lock_ruby.rb --project .
+for version in "$FLOOR" "$MAIN" "$CURRENT"; do
+  step "Load in an isolated bundle (Ruby $version)" with_ruby "$version" ruby script/check_isolated_load.rb --project .
+done
+
+# The only job that checks the finished product rather than the code: Mustang
+# reads the PDF/A-3 and its Factur-X XML as a recipient would.
+MUSTANG_VERSION=2.22.0
+MUSTANG_JAR=${XDG_CACHE_HOME:-$HOME/.cache}/mustang/Mustang-CLI-$MUSTANG_VERSION.jar
+if [ ! -s "$MUSTANG_JAR" ]; then
+  mkdir -p "$(dirname "$MUSTANG_JAR")"
+  curl -fsSL "https://github.com/ZUGFeRD/mustangproject/releases/download/core-$MUSTANG_VERSION/Mustang-CLI-$MUSTANG_VERSION.jar" -o "$MUSTANG_JAR.part"
+  mv "$MUSTANG_JAR.part" "$MUSTANG_JAR"
+fi
+step "Generate sample invoice" bundle exec ruby scripts/generate_sample.rb
+echo; echo "== Validate Factur-X PDF"
+output=$(java -jar "$MUSTANG_JAR" --action validate --source /tmp/sample-invoice.pdf)
+echo "$output"
+# Fails on a PDF/A-3 or XML schema violation. The German XRechnung notices
+# (BR-DE-*) do not concern French Factur-X.
+if grep -q 'PDF:invalid' <<<"$output"; then echo "PDF/A-3 conformance validation failed"; exit 1; fi
+if grep -q 'XML:invalid' <<<"$output"; then echo "Factur-X XML validation failed"; exit 1; fi
+echo "Factur-X PDF/A-3 and XML validation passed"

@@ -16,7 +16,7 @@ Gem::Specification.new do |s|
   s.metadata = {
     "homepage_uri"      => "https://www.sxnlabs.com/en/gems/einvoicing/",
     "source_code_uri"   => "https://github.com/sxnlabs/einvoicing",
-    "changelog_uri"     => "https://github.com/sxnlabs/einvoicing/blob/master/CHANGELOG.md",
+    "changelog_uri"     => "https://github.com/sxnlabs/einvoicing/blob/main/CHANGELOG.md",
     "documentation_uri" => "https://www.sxnlabs.com/en/gems/einvoicing/"
   }
   s.license  = "MIT"

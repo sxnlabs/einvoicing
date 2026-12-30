@@ -4,3 +4,6 @@
 *.gem
 .DS_Store
 coverage/
+
+# trunk progress output (generated)
+/docs/progress/
